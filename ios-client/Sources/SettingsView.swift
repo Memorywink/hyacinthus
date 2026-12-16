@@ -7,6 +7,8 @@ struct SettingsView: View {
     @State private var showConsent = false
     @State private var aiAuto = false
     @State private var alertMessage: String?
+    /// 下次扫码登录使用的服务节点，与登录页共享同一选择。
+    @AppStorage("preferredSiteHost") private var preferredSiteHost = YktSites.standard.host
 
     var body: some View {
         NavigationStack {
@@ -39,12 +41,21 @@ struct SettingsView: View {
 
                     SectionTitle(text: "服务器")
                     Card {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(app.site)
-                                .font(.system(size: 14, design: .monospaced))
-                            Text("当前固定使用雨课堂官方节点")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Picker("服务节点", selection: $preferredSiteHost) {
+                                ForEach(YktSites.all) { site in
+                                    Text(site.name).tag(site.host)
+                                }
+                            }
+                            .pickerStyle(.menu)
+                            Text("下次扫码登录使用「\(YktSites.resolve(preferredSiteHost).name)」")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Theme.onSurfaceVariant)
+                            if let account = app.active {
+                                Text("当前账号：\(YktSites.resolve(account.server).name) · \(account.server)")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Theme.onSurfaceVariant)
+                            }
                         }
                     }
 

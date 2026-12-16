@@ -9,8 +9,9 @@ struct LoginView: View {
     @State private var image: UIImage?
     @State private var status = "正在获取二维码…"
     @State private var pollTask: Task<Void, Never>?
-    /// 登录节点：微信扫码登录后账号会绑定到该服务环境。
-    @State private var selectedSite = YktSites.standard
+    /// 登录节点：与设置页共享选择，微信扫码登录后账号绑定到该服务环境。
+    @AppStorage("preferredSiteHost") private var preferredSiteHost = YktSites.standard.host
+    private var selectedSite: YktSite { YktSites.resolve(preferredSiteHost) }
 
     var body: some View {
         NavigationStack {
@@ -22,13 +23,13 @@ struct LoginView: View {
                     Text("服务节点")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.onSurfaceVariant)
-                    Picker("服务节点", selection: $selectedSite) {
+                    Picker("服务节点", selection: $preferredSiteHost) {
                         ForEach(YktSites.all) { site in
-                            Text(site.name).tag(site)
+                            Text(site.name).tag(site.host)
                         }
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: selectedSite) { _ in load() }
+                    .onChange(of: preferredSiteHost) { _ in load() }
                 }
 
                 ZStack {
