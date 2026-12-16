@@ -43,7 +43,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build > xcodebuild.log 2>&1 || true
+          echo "::group::xcodebuild 输出（最后 80 行）"
+          tail -80 xcodebuild.log
+          echo "::endgroup::"
+          grep -E "error:|fatal error|BUILD FAILED" xcodebuild.log | head -25 | while IFS= read -r line; do echo "::error::${line}"; done
+          grep -q "BUILD SUCCEEDED" xcodebuild.log
 
       - name: Package IPA
         run: |
