@@ -74,7 +74,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Toggle("自动答题", isOn: $aiAuto)
                                 .disabled(!cloudReady)
-                                .onChange(of: aiAuto) { _, value in setAiAuto(value) }
+                                .onChange(of: aiAuto) { value in setAiAuto(value) }
                             Text("开启后，云端会在你未打开风信子时用本账号自动作答。"
                                  + "需要云端 AI 权限（用动态码扫码入课后自动获得）。"
                                  + "可能答错、提交过快或触发风控，请自行评估风险。")
@@ -167,7 +167,7 @@ struct SettingsView: View {
                      + "不同意也可以继续使用本机签到、课件和 PDF 导出。")
             }
             .onAppear { refreshAi() }
-            .onChange(of: app.activeUID) { _, _ in
+            .onChange(of: app.activeUID) { _ in
                 refreshAi()
                 // 登录或切换账号后立刻补问一次云端共享：否则新账号永远不会进代签池。
                 if let account = app.active, !CloudClient.shared.consentDecided(account.uid) {

@@ -127,60 +127,98 @@ struct CameraPreview: UIViewRepresentable {
         uiView.updateRotation()
     }
 
-    /// 预览方向交给系统 RotationCoordinator 计算并持续跟随屏幕旋转：
-    /// 之前固定用传感器方向 + UIScreen 尺寸，iPad 一离开竖屏画面就歪。
-    final class PreviewView: UIView {
-        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-        private var previewLayer: AVCaptureVideoPreviewLayer {
-            layer as! AVCaptureVideoPreviewLayer
-        }
-
-        private var coordinator: AVCaptureDevice.RotationCoordinator?
-        private var observation: NSKeyValueObservation?
-
-        func attach(_ session: AVCaptureSession) {
-            if previewLayer.session !== session {
-                previewLayer.session = session
+        /// iOS 17+ 用系统 RotationCoordinator 计算预览方向并持续跟随屏幕旋转；
+        /// iOS 16 回退为「设备方向通知 + videoOrientation」方案。
+        /// coordinator 以 Any 持有：RotationCoordinator 类型本身仅 iOS 17 可用，
+        /// 存属性直接声明会在 deploymentTarget=16 下编译报错。
+        final class PreviewView: UIView {
+            override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+            private var previewLayer: AVCaptureVideoPreviewLayer {
+                layer as! AVCaptureVideoPreviewLayer
             }
-            previewLayer.videoGravity = .resizeAspectFill
-            ensureCoordinator()
-            updateRotation()
-        }
 
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            ensureCoordinator()
-            updateRotation()
-        }
+            private var rotationCoordinator: Any?
+            private var rotationObservation: NSKeyValueObservation?
+            private var orientationObserver: NSObjectProtocol?
 
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            ensureCoordinator()
-            updateRotation()
-        }
-
-        /// 相机输入加入后才有设备可用；相机启动会触发一次 SwiftUI 刷新，届时补建。
-        private func ensureCoordinator() {
-            guard coordinator == nil,
-                  let device = previewLayer.session?.inputs
-                      .compactMap({ ($0 as? AVCaptureDeviceInput)?.device }).first
-            else { return }
-            let coordinator = AVCaptureDevice.RotationCoordinator(device: device,
-                                                                  previewLayer: previewLayer)
-            self.coordinator = coordinator
-            observation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview,
-                                              options: [.initial, .new]) { [weak self] _, _ in
-                DispatchQueue.main.async { self?.updateRotation() }
+            func attach(_ session: AVCaptureSession) {
+                if previewLayer.session !== session {
+                    previewLayer.session = session
+                }
+                previewLayer.videoGravity = .resizeAspectFill
+                ensureCoordinator()
+                updateRotation()
             }
-        }
 
-        func updateRotation() {
-            guard let connection = previewLayer.connection else { return }
-            guard let coordinator else { return }
-            let angle = coordinator.videoRotationAngleForHorizonLevelPreview
-            if connection.isVideoRotationAngleSupported(angle) {
-                connection.videoRotationAngle = angle
+            override func layoutSubviews() {
+                super.layoutSubviews()
+                ensureCoordinator()
+                updateRotation()
+            }
+
+            override func didMoveToWindow() {
+                super.didMoveToWindow()
+                ensureCoordinator()
+                updateRotation()
+            }
+
+            deinit {
+                if let orientationObserver {
+                    NotificationCenter.default.removeObserver(orientationObserver)
+                }
+            }
+
+            /// 相机输入加入后才有设备可用；相机启动会触发一次 SwiftUI 刷新，届时补建。
+            private func ensureCoordinator() {
+                guard let device = previewLayer.session?.inputs
+                          .compactMap({ ($0 as? AVCaptureDeviceInput)?.device }).first
+                else { return }
+                if #available(iOS 17.0, *) {
+                    if rotationCoordinator == nil {
+                        let coordinator = AVCaptureDevice.RotationCoordinator(device: device,
+                                                                              previewLayer: previewLayer)
+                        rotationCoordinator = coordinator
+                        rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview,
+                                                                  options: [.initial, .new]) { [weak self] _, _ in
+                            DispatchQueue.main.async { self?.updateRotation() }
+                        }
+                    }
+                } else if orientationObserver == nil {
+                    orientationObserver = NotificationCenter.default.addObserver(
+                        forName: UIDevice.orientationDidChangeNotification,
+                        object: nil, queue: .main) { [weak self] _ in
+                        self?.updateRotation()
+                    }
+                }
+            }
+
+            func updateRotation() {
+                guard let connection = previewLayer.connection else { return }
+                if #available(iOS 17.0, *),
+                   let coordinator = rotationCoordinator as? AVCaptureDevice.RotationCoordinator {
+                    let angle = coordinator.videoRotationAngleForHorizonLevelPreview
+                    if connection.isVideoRotationAngleSupported(angle) {
+                        connection.videoRotationAngle = angle
+                    }
+                } else if connection.isVideoOrientationSupported {
+                    let orientation = AVCaptureVideoOrientation(deviceOrientation: UIDevice.current.orientation)
+                    if orientation != connection.videoOrientation {
+                        connection.videoOrientation = orientation
+                    }
+                }
             }
         }
     }
-}
+
+    /// iOS 16 兼容：UIDevice 方向映射为相机视频方向。
+    extension AVCaptureVideoOrientation {
+        init(deviceOrientation: UIDevice.Orientation) {
+            switch deviceOrientation {
+            case .portrait: self = .portrait
+            case .portraitUpsideDown: self = .portraitUpsideDown
+            case .landscapeLeft: self = .landscapeLeft
+            case .landscapeRight: self = .landscapeRight
+            default: self = .portrait
+            }
+        }
+    }
