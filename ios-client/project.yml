@@ -31,7 +31,7 @@ targets:
     info:
       path: Sources/Info.plist
       properties:
-        CFBundleDisplayName: 风信子
+        CFBundleDisplayName: 高达课堂
         CFBundleShortVersionString: "1.1.2"
         CFBundleVersion: "5"
         UILaunchScreen: {}
