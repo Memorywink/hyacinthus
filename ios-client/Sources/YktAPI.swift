@@ -132,8 +132,9 @@ final class YktAPI {
         var entry = LessonEntry(lessonId: lesson.id, lessonToken: "", bearer: "")
         let body: [String: Any] = ["lessonId": lesson.id, "source": 21, "joinIfNotIn": true]
         let request = makeRequest("/api/v3/lesson/checkin", method: "POST", cookie: account.cookie,
-                                  uid: profile.uid, app: true, site: account.server,
-                                  body: try JSONSerialization.data(withJSONObject: body))
+                                  uid: profile.uid, app: true,
+                                  body: try JSONSerialization.data(withJSONObject: body),
+                                  site: account.server)
         let (data, http) = try await send(request)
         let root = try dictionary(data)
         let code = root.int("code", -1)
@@ -157,8 +158,9 @@ final class YktAPI {
         let verifyBody: [String: Any] = ["qrContent": qrContent, "qrTime": qrTime]
         let verifyRequest = makeRequest("/api/v3/app/qr-code/verify", method: "POST",
                                         cookie: account.cookie, uid: account.uid,
-                                        app: true, appFlow: true, site: account.server,
-                                        body: try JSONSerialization.data(withJSONObject: verifyBody))
+                                        app: true, appFlow: true,
+                                  body: try JSONSerialization.data(withJSONObject: verifyBody),
+                                        site: account.server)
         let (verifyData, _) = try await send(verifyRequest)
         let verifyRoot = try dictionary(verifyData)
         let verifyCode = verifyRoot.int("code", -1)
@@ -178,8 +180,9 @@ final class YktAPI {
                                    "joinIfNotIn": true, "ticket": ticket]
         let request = makeRequest("/api/v3/lesson/checkin", method: "POST",
                                   cookie: account.cookie, uid: account.uid,
-                                  app: true, appFlow: true, site: account.server,
-                                  body: try JSONSerialization.data(withJSONObject: body))
+                                  app: true, appFlow: true,
+                                  body: try JSONSerialization.data(withJSONObject: body),
+                                  site: account.server)
         let (data, http) = try await send(request)
         let root = try dictionary(data)
         let code = root.int("code", -1)
@@ -196,8 +199,9 @@ final class YktAPI {
         let profile = try await userProfile(cookie: account.cookie, site: account.server)
         let body: [String: Any] = ["lessonId": entry.lessonId, "source": 21, "joinIfNotIn": true]
         let request = makeRequest("/api/v3/lesson/checkin", method: "POST", cookie: account.cookie,
-                                  uid: profile.uid, app: true, site: account.server,
-                                  body: try JSONSerialization.data(withJSONObject: body))
+                                  uid: profile.uid, app: true,
+                                  body: try JSONSerialization.data(withJSONObject: body),
+                                  site: account.server)
         let (data, http) = try await send(request)
         let root = try dictionary(data)
         guard root.int("code", -1) == 0 else {
@@ -310,8 +314,9 @@ final class YktAPI {
         ]
         let request = makeRequest("/api/v3/lesson/problem/answer", method: "POST",
                                   cookie: account.cookie, uid: account.uid,
-                                  bearer: entry.bearer, site: account.server,
-                                  body: try JSONSerialization.data(withJSONObject: body))
+                                  bearer: entry.bearer,
+                                  body: try JSONSerialization.data(withJSONObject: body),
+                                  site: account.server)
         do {
             let (data, http) = try await send(request)
             if http.statusCode >= 500 {
@@ -340,8 +345,9 @@ final class YktAPI {
         let body: [String: Any] = ["problems": [item]]
         let request = makeRequest("/api/v3/lesson/problem/retry", method: "POST",
                                   cookie: account.cookie, uid: account.uid,
-                                  bearer: entry.bearer, site: account.server,
-                                  body: try JSONSerialization.data(withJSONObject: body))
+                                  bearer: entry.bearer,
+                                  body: try JSONSerialization.data(withJSONObject: body),
+                                  site: account.server)
         let (data, _) = try await send(request)
         let root = try dictionary(data)
         let code = root.int("code", -1)
@@ -375,7 +381,7 @@ final class YktAPI {
         return makeRequest(path, method: body == nil ? "GET" : "POST",
                            cookie: account.cookie, bearer: entry.bearer,
                            referer: base + "/lesson/fullscreen/v3/",
-                           site: base, body: body)
+                           body: body, site: base)
     }
 
     func geoState(entry: LessonEntry, account: Account) async throws -> GeoState {
