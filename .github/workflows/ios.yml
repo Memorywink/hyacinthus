@@ -20,7 +20,14 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        # Intel runner 上 Homebrew 已停止提供 bottle，直接下载官方预编译二进制
+        run: |
+          curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o /tmp/xcodegen.zip
+          unzip -q /tmp/xcodegen.zip -d /tmp/xcodegen
+          BIN=$(find /tmp/xcodegen -type f -name xcodegen -perm +111 | head -1)
+          test -n "$BIN" || { echo "xcodegen binary not found in zip"; unzip -l /tmp/xcodegen.zip; exit 1; }
+          sudo install -m 755 "$BIN" /usr/local/bin/xcodegen
+          xcodegen --version
 
       - name: Generate project
         run: xcodegen generate
