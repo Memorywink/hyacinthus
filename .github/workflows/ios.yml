@@ -10,7 +10,9 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # Intel runner 池比 macos-15 (arm64) 排队短，避免 runner 分配超时
+    runs-on: macos-15-intel
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: ios-client
