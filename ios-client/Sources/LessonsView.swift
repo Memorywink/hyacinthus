@@ -108,9 +108,14 @@ struct LessonsView: View {
                 .padding(.bottom, 24)
             }
             .background(Theme.background)
-            .navigationDestination(item: $active) { item in
-                LessonView(lesson: item.lesson, entry: item.entry, offline: false)
-                    .environmentObject(app)
+            .navigationDestination(isPresented: Binding(
+                get: { active != nil },
+                set: { if !$0 { active = nil } }
+            )) {
+                if let item = active {
+                    LessonView(lesson: item.lesson, entry: item.entry, offline: false)
+                        .environmentObject(app)
+                }
             }
             .sheet(item: $geo) { item in
                 GeoCheckinView(lesson: item.lesson, entry: item.entry)

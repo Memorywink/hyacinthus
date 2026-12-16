@@ -70,12 +70,17 @@ struct CoursewareView: View {
                 .padding(.bottom, 24)
             }
             .background(Theme.background)
-            .navigationDestination(item: $active) { item in
-                LessonView(lesson: Lesson(id: item.presentation.id, title: item.presentation.title),
-                           entry: LessonEntry(lessonId: "", lessonToken: "", bearer: "",
-                                              activePresentationId: item.presentation.id,
-                                              presentation: item.presentation),
-                           offline: true)
+            .navigationDestination(isPresented: Binding(
+                get: { active != nil },
+                set: { if !$0 { active = nil } }
+            )) {
+                if let item = active {
+                    LessonView(lesson: Lesson(id: item.presentation.id, title: item.presentation.title),
+                               entry: LessonEntry(lessonId: "", lessonToken: "", bearer: "",
+                                                  activePresentationId: item.presentation.id,
+                                                  presentation: item.presentation),
+                               offline: true)
+                }
             }
             .onAppear { Task { await reload() } }
         }
