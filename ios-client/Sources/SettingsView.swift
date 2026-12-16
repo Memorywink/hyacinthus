@@ -106,7 +106,8 @@ struct SettingsView: View {
                             Text("官方网页仅用于查看原始页面，日常功能都在本应用内。")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.onSurfaceVariant)
-                            Link("打开雨课堂网页", destination: URL(string: "https://www.yuketang.cn/web")!)
+                            Link("打开\(YktSites.resolve(app.active?.server).name)网页",
+                                 destination: URL(string: currentSiteBase + "/web")!)
                                 .font(.system(size: 14, weight: .medium))
                         }
                     }
@@ -241,13 +242,19 @@ struct SettingsView: View {
         Task { try? await CloudClient.shared.setAutoAnswer(uid: uid, enabled: enabled) }
     }
 
+    /// 当前账号所属节点的网页根地址；未登录时用主站。
+    private var currentSiteBase: String {
+        YktSites.resolve(app.active?.server).base
+    }
+
     private var accountDetail: String {
         guard let account = app.active else {
             return "扫码登录后可使用签到、实时课堂与答题"
         }
         let school = account.school.isEmpty ? "未绑定学校" : account.school
+        let site = YktSites.resolve(account.server).name
         let count = app.accounts.count > 1 ? " · 本机 \(app.accounts.count) 个账号" : ""
-        return "\(school) · \(account.uid)\(count)"
+        return "\(site) · \(school) · \(account.uid)\(count)"
     }
 
     private func logout() {

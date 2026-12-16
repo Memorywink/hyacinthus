@@ -9,12 +9,28 @@ struct LoginView: View {
     @State private var image: UIImage?
     @State private var status = "正在获取二维码…"
     @State private var pollTask: Task<Void, Never>?
+    /// 登录节点：微信扫码登录后账号会绑定到该服务环境。
+    @State private var selectedSite = YktSites.standard
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 18) {
                 Text("使用微信扫码登录雨课堂")
                     .font(.system(size: 16, weight: .semibold))
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("服务节点")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.onSurfaceVariant)
+                    Picker("服务节点", selection: $selectedSite) {
+                        ForEach(YktSites.all) { site in
+                            Text(site.name).tag(site)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: selectedSite) { _ in load() }
+                }
+
                 ZStack {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .fill(Theme.surface)
@@ -61,7 +77,7 @@ struct LoginView: View {
         status = "正在获取二维码…"
         pollTask = Task {
             do {
-                let info = try await YktAPI.shared.qrPreInfo()
+                let info = try await YktAPI.shared.qrPreInfo(site: selectedSite.base)
                 let decoded = await decode(info.image)
                 await MainActor.run {
                     qr = info
@@ -79,10 +95,11 @@ struct LoginView: View {
         pollTask = Task {
             while !Task.isCancelled {
                 do {
-                    if let result = try await YktAPI.shared.pollLogin(token: info.token) {
+                    if let result = try await YktAPI.shared.pollLogin(token: info.token,
+                                                                       site: selectedSite.base) {
                         let account = Account(uid: result.uid, name: result.name,
                                               school: result.school, cookie: result.cookie,
-                                              server: "https://www.yuketang.cn")
+                                              server: selectedSite.base)
                         await MainActor.run { onLogin(account) }
                         return
                     }

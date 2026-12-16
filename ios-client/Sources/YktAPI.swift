@@ -30,7 +30,8 @@ struct QrInfo {
 final class YktAPI {
     static let shared = YktAPI()
 
-    let site = URL(string: "https://www.yuketang.cn")!
+    /// 默认节点；实际请求优先使用调用方传入的 site（来自账号的 server 字段）。
+    let site = URL(string: YktSites.standard.base)!
     private let session: URLSession
     private static let chromeUA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -48,15 +49,22 @@ final class YktAPI {
     private func makeRequest(_ path: String, method: String = "GET", cookie: String? = nil,
                              uid: String? = nil, bearer: String? = nil, referer: String? = nil,
                              app: Bool = false, appFlow: Bool = false,
-                             body: Data? = nil, timeout: TimeInterval? = nil) -> URLRequest {
-        var request = URLRequest(url: URL(string: path, relativeTo: site)!)
+                             body: Data? = nil, timeout: TimeInterval? = nil,
+                             site overrideSite: String? = nil) -> URLRequest {
+        let base: URL
+        if let value = overrideSite, !value.isEmpty, let parsed = URL(string: value) {
+            base = parsed
+        } else {
+            base = site
+        }
+        var request = URLRequest(url: URL(string: path, relativeTo: base)!)
         request.httpMethod = method
         request.httpBody = body
         if let timeout { request.timeoutInterval = timeout }
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         request.setValue(app ? "Android" : Self.chromeUA, forHTTPHeaderField: "User-Agent")
-        request.setValue(referer ?? site.absoluteString + "/", forHTTPHeaderField: "Referer")
+        request.setValue(referer ?? base.absoluteString + "/", forHTTPHeaderField: "Referer")
         request.setValue("ykt", forHTTPHeaderField: "xtbz")
         request.setValue(app ? "app" : "h5", forHTTPHeaderField: "x-client")
         if !app { request.setValue("h5", forHTTPHeaderField: "X-Client") }
@@ -94,8 +102,9 @@ final class YktAPI {
 
     // MARK: - Lesson list and check-in
 
-    func activeLessons(cookie: String) async throws -> [Lesson] {
-        let request = makeRequest("/api/v3/classroom/on-lesson", cookie: cookie, app: true)
+    func activeLessons(cookie: String, site siteOverride: String? = nil) async throws -> [Lesson] {
+        let request = makeRequest("/api/v3/classroom/on-lesson", cookie: cookie, app: true,
+                                  site: siteOverride)
         let (data, http) = try await send(request)
         guard http.statusCode == 200 else {
             throw YktError.message("无法加载课堂（HTTP \(http.statusCode)）")
@@ -119,11 +128,11 @@ final class YktAPI {
     }
 
     func enterLesson(_ lesson: Lesson, account: Account) async throws -> LessonEntry {
-        let profile = try await userProfile(cookie: account.cookie)
+        let profile = try await userProfile(cookie: account.cookie, site: account.server)
         var entry = LessonEntry(lessonId: lesson.id, lessonToken: "", bearer: "")
         let body: [String: Any] = ["lessonId": lesson.id, "source": 21, "joinIfNotIn": true]
         let request = makeRequest("/api/v3/lesson/checkin", method: "POST", cookie: account.cookie,
-                                  uid: profile.uid, app: true,
+                                  uid: profile.uid, app: true, site: account.server,
                                   body: try JSONSerialization.data(withJSONObject: body))
         let (data, http) = try await send(request)
         let root = try dictionary(data)
@@ -148,7 +157,7 @@ final class YktAPI {
         let verifyBody: [String: Any] = ["qrContent": qrContent, "qrTime": qrTime]
         let verifyRequest = makeRequest("/api/v3/app/qr-code/verify", method: "POST",
                                         cookie: account.cookie, uid: account.uid,
-                                        app: true, appFlow: true,
+                                        app: true, appFlow: true, site: account.server,
                                         body: try JSONSerialization.data(withJSONObject: verifyBody))
         let (verifyData, _) = try await send(verifyRequest)
         let verifyRoot = try dictionary(verifyData)
@@ -169,7 +178,7 @@ final class YktAPI {
                                    "joinIfNotIn": true, "ticket": ticket]
         let request = makeRequest("/api/v3/lesson/checkin", method: "POST",
                                   cookie: account.cookie, uid: account.uid,
-                                  app: true, appFlow: true,
+                                  app: true, appFlow: true, site: account.server,
                                   body: try JSONSerialization.data(withJSONObject: body))
         let (data, http) = try await send(request)
         let root = try dictionary(data)
@@ -183,10 +192,11 @@ final class YktAPI {
         return entry
     }
 
-    func refreshTokens(_ entry: inout LessonEntry, account: Account) async throws {        let profile = try await userProfile(cookie: account.cookie)
+    func refreshTokens(_ entry: inout LessonEntry, account: Account) async throws {
+        let profile = try await userProfile(cookie: account.cookie, site: account.server)
         let body: [String: Any] = ["lessonId": entry.lessonId, "source": 21, "joinIfNotIn": true]
         let request = makeRequest("/api/v3/lesson/checkin", method: "POST", cookie: account.cookie,
-                                  uid: profile.uid, app: true,
+                                  uid: profile.uid, app: true, site: account.server,
                                   body: try JSONSerialization.data(withJSONObject: body))
         let (data, http) = try await send(request)
         let root = try dictionary(data)
@@ -218,7 +228,7 @@ final class YktAPI {
         }
         let request = makeRequest("/api/v3/lesson/presentation/fetch?presentation_id=\(id)",
                                   cookie: account.cookie, uid: account.uid,
-                                  bearer: entry.bearer, app: true)
+                                  bearer: entry.bearer, app: true, site: account.server)
         let (data, http) = try await send(request)
         let root = try dictionary(data)
         let code = root.int("code", -1)
@@ -300,7 +310,7 @@ final class YktAPI {
         ]
         let request = makeRequest("/api/v3/lesson/problem/answer", method: "POST",
                                   cookie: account.cookie, uid: account.uid,
-                                  bearer: entry.bearer,
+                                  bearer: entry.bearer, site: account.server,
                                   body: try JSONSerialization.data(withJSONObject: body))
         do {
             let (data, http) = try await send(request)
@@ -330,7 +340,7 @@ final class YktAPI {
         let body: [String: Any] = ["problems": [item]]
         let request = makeRequest("/api/v3/lesson/problem/retry", method: "POST",
                                   cookie: account.cookie, uid: account.uid,
-                                  bearer: entry.bearer,
+                                  bearer: entry.bearer, site: account.server,
                                   body: try JSONSerialization.data(withJSONObject: body))
         let (data, _) = try await send(request)
         let root = try dictionary(data)
@@ -361,10 +371,11 @@ final class YktAPI {
 
     private func geoRequest(_ path: String, _ entry: LessonEntry, _ account: Account,
                             body: Data? = nil) -> URLRequest {
-        makeRequest(path, method: body == nil ? "GET" : "POST",
-                    cookie: account.cookie, bearer: entry.bearer,
-                    referer: site.absoluteString + "/lesson/fullscreen/v3/",
-                    body: body)
+        let base = account.server.isEmpty ? YktSites.standard.base : account.server
+        return makeRequest(path, method: body == nil ? "GET" : "POST",
+                           cookie: account.cookie, bearer: entry.bearer,
+                           referer: base + "/lesson/fullscreen/v3/",
+                           site: base, body: body)
     }
 
     func geoState(entry: LessonEntry, account: Account) async throws -> GeoState {
@@ -437,8 +448,9 @@ final class YktAPI {
 
     // MARK: - Profile
 
-    func userProfile(cookie: String) async throws -> (uid: String, name: String, school: String) {
-        let request = makeRequest("/api/v3/user/basic-info", cookie: cookie, app: true)
+    func userProfile(cookie: String, site siteOverride: String? = nil) async throws -> (uid: String, name: String, school: String) {
+        let request = makeRequest("/api/v3/user/basic-info", cookie: cookie, app: true,
+                                  site: siteOverride)
         let (data, _) = try await send(request)
         let root = try dictionary(data)
         guard root.int("code", -1) == 0, let payload = root["data"] as? [String: Any] else {
@@ -458,8 +470,8 @@ final class YktAPI {
 
     // MARK: - QR login
 
-    func qrPreInfo() async throws -> QrInfo {
-        let request = makeRequest("/api/v3/user/login/pre-info")
+    func qrPreInfo(site siteOverride: String? = nil) async throws -> QrInfo {
+        let request = makeRequest("/api/v3/user/login/pre-info", site: siteOverride)
         let (data, _) = try await send(request)
         let root = try dictionary(data)
         guard root.int("code", -1) == 0, let payload = root["data"] as? [String: Any] else {
@@ -474,19 +486,20 @@ final class YktAPI {
     }
 
     /// Returns nil while the QR code is still waiting to be scanned.
-    func pollLogin(token: String) async throws -> LoginResult? {
+    func pollLogin(token: String, site siteOverride: String? = nil) async throws -> LoginResult? {
         let body = try JSONSerialization.data(withJSONObject: ["token": token])
-        let request = makeRequest("/api/v3/user/login", method: "POST", body: body, timeout: 40)
+        let request = makeRequest("/api/v3/user/login", method: "POST", body: body,
+                                  timeout: 40, site: siteOverride)
         let (data, http) = try await send(request)
         let root = try dictionary(data)
         let code = root.int("code", -1)
         if code == 0 {
-            var cookie = mergeCookies("", cookies(from: http))
+            var cookie = mergeCookies("", cookies(from: http, site: siteOverride))
             guard !cookie.isEmpty else {
                 throw YktError.message("登录未返回会话 Cookie，请重新扫码")
             }
             var uid = "", name = "", school = ""
-            if let profile = try? await userProfile(cookie: cookie) {
+            if let profile = try? await userProfile(cookie: cookie, site: siteOverride) {
                 uid = profile.uid
                 name = profile.name
                 school = profile.school
@@ -518,12 +531,18 @@ final class YktAPI {
         return ""
     }
 
-    private func cookies(from response: HTTPURLResponse) -> [HTTPCookie] {
+    private func cookies(from response: HTTPURLResponse, site siteOverride: String? = nil) -> [HTTPCookie] {
         var fields: [String: String] = [:]
         for (key, value) in response.allHeaderFields {
             fields[String(describing: key)] = String(describing: value)
         }
-        return HTTPCookie.cookies(withResponseHeaderFields: fields, for: site)
+        let base: URL
+        if let value = siteOverride, !value.isEmpty, let parsed = URL(string: value) {
+            base = parsed
+        } else {
+            base = site
+        }
+        return HTTPCookie.cookies(withResponseHeaderFields: fields, for: base)
     }
 
     private func mergeCookies(_ existing: String, _ new: [HTTPCookie]) -> String {

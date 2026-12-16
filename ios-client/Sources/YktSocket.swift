@@ -18,7 +18,7 @@ final class YktSocket {
     var onClosed: ((String) -> Void)?
 
     init(site: String, lessonId: String, userId: String, lessonToken: String, cookie: String) {
-        self.site = URL(string: site) ?? URL(string: "https://www.yuketang.cn")!
+        self.site = URL(string: site) ?? URL(string: YktSites.standard.base)!
         self.lessonId = lessonId
         self.userId = userId
         self.lessonToken = lessonToken
@@ -46,7 +46,7 @@ final class YktSocket {
 
     private func connectNow() {
         guard !closed else { return }
-        guard let url = URL(string: "wss://\(site.host ?? "www.yuketang.cn")/wsapp/") else { return }
+        guard let url = URL(string: "wss://\(site.host ?? YktSites.standard.host)/wsapp/") else { return }
         var request = URLRequest(url: url)
         request.setValue("Upgrade", forHTTPHeaderField: "Connection")
         request.setValue("websocket", forHTTPHeaderField: "Upgrade")

@@ -23,7 +23,7 @@ final class AppState: ObservableObject {
         accounts.first { $0.uid == activeUID } ?? accounts.first
     }
 
-    var site: String { active?.server ?? "https://www.yuketang.cn" }
+    var site: String { YktSites.resolve(active?.server).base }
 
     func loadAccounts() {
         if let rows = AccountVault.load() {
@@ -83,7 +83,7 @@ final class AppState: ObservableObject {
         statusText = "正在读取课堂…"
         defer { busy = false }
         do {
-            let rows = try await YktAPI.shared.activeLessons(cookie: account.cookie)
+            let rows = try await YktAPI.shared.activeLessons(cookie: account.cookie, site: account.server)
             guard token == lessonsToken, active?.uid == account.uid else { return }
             lessons = rows
             statusText = rows.isEmpty ? "当前没有进行中的课堂" : "共 \(rows.count) 节进行中的课堂"
@@ -103,7 +103,7 @@ final class AppState: ObservableObject {
         for account in accounts where CloudClient.shared.consentAgreed(account.uid) {
             var ids = base
             if account.uid != active?.uid,
-               let list = try? await YktAPI.shared.activeLessons(cookie: account.cookie) {
+               let list = try? await YktAPI.shared.activeLessons(cookie: account.cookie, site: account.server) {
                 for id in list.flatMap({ [$0.id, $0.classroomId] }) where !id.isEmpty && !ids.contains(id) {
                     ids.append(id)
                 }
@@ -120,7 +120,7 @@ final class AppState: ObservableObject {
         for account in accounts where CloudClient.shared.consentAgreed(account.uid) {
             var ids = base
             if account.uid != active?.uid,
-               let list = try? await YktAPI.shared.activeLessons(cookie: account.cookie) {
+               let list = try? await YktAPI.shared.activeLessons(cookie: account.cookie, site: account.server) {
                 for id in list.flatMap({ [$0.id, $0.classroomId] }) where !id.isEmpty && !ids.contains(id) {
                     ids.append(id)
                 }
