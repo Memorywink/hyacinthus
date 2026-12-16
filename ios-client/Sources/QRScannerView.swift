@@ -211,8 +211,9 @@ struct CameraPreview: UIViewRepresentable {
     }
 
     /// iOS 16 兼容：UIDevice 方向映射为相机视频方向。
+    /// 用 UIDeviceOrientation（全版本可用），避免 UIDevice.Orientation（iOS 17+ 类型别名）在 target=16 下编译失败。
     extension AVCaptureVideoOrientation {
-        init(deviceOrientation: UIDevice.Orientation) {
+        init(deviceOrientation: UIDeviceOrientation) {
             switch deviceOrientation {
             case .portrait: self = .portrait
             case .portraitUpsideDown: self = .portraitUpsideDown
