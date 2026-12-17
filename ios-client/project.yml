@@ -2,14 +2,14 @@ name: Hyacinthus
 options:
   bundleIdPrefix: com.hyacinthus
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "16.5"
   createIntermediateGroups: true
 
 settings:
   base:
     SWIFT_VERSION: "5.9"
     SWIFT_STRICT_CONCURRENCY: minimal
-    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.5"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 
 targets:
@@ -22,8 +22,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hyacinthus.rainclassroom
         PRODUCT_NAME: Hyacinthus
-        MARKETING_VERSION: "1.1.2"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "1.2.0"
+        CURRENT_PROJECT_VERSION: "6"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
@@ -32,8 +32,8 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: 高达课堂
-        CFBundleShortVersionString: "1.1.2"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.2.0"
+        CFBundleVersion: "6"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -46,6 +46,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+        NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: 用于连接局域网中继服务器，转发雨课堂扫码登录请求
         NSLocationWhenInUseUsageDescription: 用于位置签到
         NSCameraUsageDescription: 用于扫描课堂动态二维码签到
         NSAppTransportSecurity:
