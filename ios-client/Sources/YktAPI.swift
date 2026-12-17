@@ -149,7 +149,10 @@ final class YktAPI {
         let health = base.deletingLastPathComponent().appendingPathComponent("health")
         var request = URLRequest(url: health)
         request.timeoutInterval = 8
-        let (data, http) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw YktError.message("中继响应异常")
+        }
         guard http.statusCode == 200 else {
             throw YktError.message("中继返回 HTTP \(http.statusCode)")
         }
