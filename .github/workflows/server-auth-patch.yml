@@ -1,0 +1,39 @@
+name: server-auth-patch
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - server/auth.mjs
+      - server/auth-patch.mjs
+      - .github/workflows/server-auth-patch.yml
+
+permissions:
+  contents: write
+
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Apply auth patch to server.mjs
+        run: |
+          node auth-patch.mjs
+          node --check server.mjs
+          node --check auth.mjs
+          node --check auth-patch.mjs
+        working-directory: server
+      - name: Commit if changed
+        run: |
+          if git diff --quiet -- server/server.mjs; then
+            echo "server.mjs already patched"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/server.mjs
+          git commit -m "chore(server): 接入云端账号注册/登录与容器创建路由（auth.mjs）"
+          git push
