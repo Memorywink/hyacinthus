@@ -25,6 +25,10 @@ struct AiAnswer {
     var text: String = ""
 }
 
+extension Notification.Name {
+    static let accountAuthChanged = Notification.Name("HyacinthusAccountAuthChanged")
+}
+
 /// 云端账号信息（/api/auth/register|login 的返回）。
 struct CloudAccountInfo {
     var username: String = ""
@@ -80,16 +84,26 @@ final class CloudClient {
 
     // MARK: - 授权与地址
 
+    /// 补全协议：用户只填 `100.94.80.121:3000` 时默认按 http:// 处理，避免 unsupported URL。
+    static func normalizeBase(_ raw: String) -> String {
+        var url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = url.lowercased()
+        if !url.isEmpty && !lower.hasPrefix("http://") && !lower.hasPrefix("https://") {
+            url = "http://" + url
+        }
+        while url.hasSuffix("/") { url.removeLast() }
+        return url
+    }
+
     func customBase() -> String {
-        (defaults.string(forKey: "cloudBase") ?? "").trimmingCharacters(in: .whitespaces)
+        Self.normalizeBase(defaults.string(forKey: "cloudBase") ?? "")
     }
 
     /// 构建时注入的云端地址（CloudConfig.plist），用于在设置页预填提示。
     var builtinDomain: String { domain }
 
     func setCustomBase(_ value: String) {
-        var url = value.trimmingCharacters(in: .whitespaces)
-        while url.hasSuffix("/") { url.removeLast() }
+        let url = Self.normalizeBase(value)
         defaults.set(url, forKey: "cloudBase")
         defaults.removeObject(forKey: "cloudPreferred")
     }
@@ -101,7 +115,7 @@ final class CloudClient {
         if !custom.isEmpty { return [custom] }
         let preferred = defaults.integer(forKey: "cloudPreferred")
         let ordered = preferred == 1 ? [fallback, domain] : [domain, fallback]
-        return ordered.filter { !$0.isEmpty }
+        return ordered.filter { !$0.isEmpty }.map { Self.normalizeBase($0) }
     }
 
     private func markPreferred(_ base: String) {
@@ -114,10 +128,17 @@ final class CloudClient {
 
     func accountContainerId() -> String { defaults.string(forKey: "accountContainer") ?? "" }
 
+    /// 是否已登录云端账号（登录后才允许进入主界面）。
+    func isAccountLoggedIn() -> Bool {
+        !(defaults.string(forKey: "accountToken") ?? "").isEmpty
+            && !accountUsername().isEmpty
+    }
+
     func logoutAccount() {
         for key in ["accountToken", "accountUsername", "accountContainer", "accountContainerStatus"] {
             defaults.removeObject(forKey: key)
         }
+        NotificationCenter.default.post(name: .accountAuthChanged, object: nil)
     }
 
     /// 注册云端账号；服务端会为该账号新建一个容器实例保存数据。
@@ -144,6 +165,7 @@ final class CloudClient {
         defaults.set(info.username, forKey: "accountUsername")
         defaults.set(info.containerId, forKey: "accountContainer")
         defaults.set(info.containerStatus, forKey: "accountContainerStatus")
+        NotificationCenter.default.post(name: .accountAuthChanged, object: nil)
         return info
     }
 
@@ -327,6 +349,8 @@ final class CloudClient {
                 return "无法连接云端服务：请检查「云端服务地址」是否填写正确、服务是否已启动"
             case .notConnectedToInternet, .networkConnectionLost:
                 return "网络不可用或连接中断，请检查网络后重试"
+            case .unsupportedURL:
+                return "云端服务地址格式不正确：请填写如 http://服务器IP:端口 或 https://你的域名"
             default:
                 break
             }
