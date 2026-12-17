@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var cloudChoice = 0
     @State private var cloudStatusText = "未登录"
     @State private var cloudBusy = false
+    @State private var cloudBaseInput = ""
     /// 下次扫码登录使用的服务节点，与登录页共享同一选择。
     @AppStorage("preferredSiteHost") private var preferredSiteHost = YktSites.standard.host
 
@@ -166,6 +167,7 @@ struct SettingsView: View {
             .onAppear {
                 refreshAi()
                 refreshCloud()
+                cloudBaseInput = CloudClient.shared.customBase()
             }
             .onChange(of: app.activeUID) { _ in
                 refreshAi()
@@ -196,6 +198,22 @@ struct SettingsView: View {
                     if cloudBusy { ProgressView() }
                 }
                 cloudPicker
+                Text(cloudBaseHint)
+                    .font(.system(size: 12))
+                    .foregroundStyle(CloudClient.shared.configured ? Theme.onSurfaceVariant : Color.orange)
+                HStack(spacing: 8) {
+                    TextField("云端服务地址，如 https://你的域名", text: $cloudBaseInput)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 10).stroke(Color.gray.opacity(0.4)))
+                    Button("保存地址") { saveCloudBase() }
+                        .buttonStyle(TonalButtonStyle())
+                        .disabled(cloudBusy)
+                }
                 Text("仅本地：只在本机使用，不向云端同步会话。"
                      + "云端共享：当前账号的雨课堂会话加密保存在自建服务，"
                      + "同学扫到动态码时云端为同课堂成员自动签到，并解锁 AI 辅助。"
@@ -248,8 +266,14 @@ struct SettingsView: View {
             cloudStatusText = "未登录"
             return
         }
+        if !CloudClient.shared.configured {
+            cloudStatusText = "未配置云端服务地址"
+        }
         let agreed = CloudClient.shared.consentAgreed(account.uid)
         cloudChoice = agreed ? 1 : 0
+        if !CloudClient.shared.configured {
+            return
+        }
         if agreed {
             if CloudClient.shared.registered(account.uid) {
                 cloudStatusText = "已共享到云端"
@@ -268,6 +292,12 @@ struct SettingsView: View {
         let uid = account.uid
 
         if enabled {
+            if !CloudClient.shared.configured {
+                cloudChoice = 0
+                refreshCloud()
+                alertMessage = "开启失败：未配置云端服务地址。请在下方填写自建服务地址（如 http://服务器IP:端口）并点「保存地址」，再拨到「云端共享」。"
+                return
+            }
             let alreadyReady = CloudClient.shared.consentAgreed(uid) && CloudClient.shared.registered(uid)
             CloudClient.shared.setConsent(uid, agree: true)
             cloudChoice = 1
@@ -319,6 +349,10 @@ struct SettingsView: View {
     private func resyncCloud() {
         guard let account = app.active else { return }
         let uid = account.uid
+        if !CloudClient.shared.configured {
+            alertMessage = "未配置云端服务地址：请先在上方填写并保存地址"
+            return
+        }
         cloudBusy = true
         cloudStatusText = "正在同步到云端…"
         Task {
@@ -333,6 +367,26 @@ struct SettingsView: View {
                     alertMessage = error.isEmpty ? "同步未完成，请稍后再试" : "同步失败：\(error)"
                 }
             }
+        }
+    }
+
+    private var cloudBaseHint: String {
+        let custom = CloudClient.shared.customBase()
+        if !custom.isEmpty { return "当前云端服务地址：\(custom)" }
+        if !CloudClient.shared.builtinDomain.isEmpty {
+            return "使用内置云端服务：\(CloudClient.shared.builtinDomain)"
+        }
+        return "未配置云端服务地址：请在下方填写自建服务地址（如 http://100.94.80.121:3000 或 https://你的域名）后点「保存地址」"
+    }
+
+    private func saveCloudBase() {
+        CloudClient.shared.setCustomBase(cloudBaseInput)
+        cloudBaseInput = CloudClient.shared.customBase()
+        refreshCloud()
+        if CloudClient.shared.configured {
+            alertMessage = cloudChoice == 1 ? "地址已保存，点「重新同步」即可上传会话" : "地址已保存"
+        } else {
+            alertMessage = "地址为空：云端共享不可用，仅保留本机功能"
         }
     }
 
