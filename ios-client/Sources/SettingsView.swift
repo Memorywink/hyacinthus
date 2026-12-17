@@ -7,6 +7,10 @@ struct SettingsView: View {
     @State private var showConsent = false
     @State private var aiAuto = false
     @State private var alertMessage: String?
+    /// 共享方式开关：0 = 仅本地，1 = 云端共享
+    @State private var cloudChoice = 0
+    @State private var cloudStatusText = "未登录"
+    @State private var cloudBusy = false
     /// 下次扫码登录使用的服务节点，与登录页共享同一选择。
     @AppStorage("preferredSiteHost") private var preferredSiteHost = YktSites.standard.host
 
@@ -59,26 +63,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    SectionTitle(text: "云端共享")
-                    Card {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(cloudStatus)
-                                .font(.system(size: 15, weight: .medium))
-                            Text("共享后，当前账号的雨课堂会话会加密保存在自建服务；"
-                                 + "同学扫到动态码时，云端会为同课堂成员自动签到，同时解锁 AI 辅助。"
-                                 + "可随时撤回，撤回后只保留本地功能。")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.onSurfaceVariant)
-                            HStack(spacing: 10) {
-                                Button("隐私说明") { showConsent = true }
-                                    .buttonStyle(FilledButtonStyle())
-                                    .disabled(app.active == nil)
-                                Button("撤回共享") { revokeCloud() }
-                                    .buttonStyle(TonalButtonStyle())
-                                    .disabled(app.active == nil)
-                            }
-                        }
-                    }
+                    cloudSection
 
                     SectionTitle(text: "AI 辅助")
                     Card {
@@ -86,7 +71,7 @@ struct SettingsView: View {
                             Toggle("自动答题", isOn: $aiAuto)
                                 .disabled(!cloudReady)
                                 .onChange(of: aiAuto) { value in setAiAuto(value) }
-                            Text("开启后，云端会在你未打开风信子时用本账号自动作答。"
+                            Text("开启后，云端会在你未打开应用时用本账号自动作答。"
                                  + "需要云端 AI 权限（用动态码扫码入课后自动获得）。"
                                  + "可能答错、提交过快或触发风控，请自行评估风险。")
                                 .font(.system(size: 12))
@@ -126,7 +111,7 @@ struct SettingsView: View {
                     SectionTitle(text: "关于")
                     Card {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("风信子 1.1.2（5）")
+                            Text(appVersionText)
                                 .font(.system(size: 14, weight: .medium))
                             Text("GitHub 开源：ZYTEric/hyacinthus（AGPL-3.0）\n"
                                  + "公开版不含自建服务、私密密钥与答题密钥。")
@@ -167,8 +152,8 @@ struct SettingsView: View {
                 Text(alertMessage ?? "")
             }
             .alert("云端共享说明", isPresented: $showConsent) {
-                Button("同意共享") { agreeCloud() }
-                Button("仅本地", role: .cancel) { declineCloud() }
+                Button("同意并开启共享") { setCloud(true) }
+                Button("仅本地", role: .cancel) { setCloud(false) }
             } message: {
                 Text("开启共享后：\n\n"
                      + "• 当前账号的雨课堂会话会被加密保存在自建服务；\n"
@@ -178,9 +163,13 @@ struct SettingsView: View {
                      + "• 可随时撤回，撤回后只保留本地功能。\n\n"
                      + "不同意也可以继续使用本机签到、课件和 PDF 导出。")
             }
-            .onAppear { refreshAi() }
+            .onAppear {
+                refreshAi()
+                refreshCloud()
+            }
             .onChange(of: app.activeUID) { _ in
                 refreshAi()
+                refreshCloud()
                 // 登录或切换账号后立刻补问一次云端共享：否则新账号永远不会进代签池。
                 if let account = app.active, !CloudClient.shared.consentDecided(account.uid) {
                     showConsent = true
@@ -195,46 +184,154 @@ struct SettingsView: View {
         }
     }
 
-    private var cloudStatus: String {
-        guard let account = app.active else { return "未登录" }
-        if CloudClient.shared.consentAgreed(account.uid) {
-            if CloudClient.shared.registered(account.uid) { return "已共享到云端" }
-            let error = CloudClient.shared.syncError(account.uid)
-            return error.isEmpty ? "已同意共享，等待同步…" : "同步失败：\(error)"
+    @ViewBuilder
+    private var cloudSection: some View {
+        SectionTitle(text: "云端共享")
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text(cloudStatusText)
+                        .font(.system(size: 15, weight: .medium))
+                    Spacer()
+                    if cloudBusy { ProgressView() }
+                }
+                cloudPicker
+                Text("仅本地：只在本机使用，不向云端同步会话。"
+                     + "云端共享：当前账号的雨课堂会话加密保存在自建服务，"
+                     + "同学扫到动态码时云端为同课堂成员自动签到，并解锁 AI 辅助。"
+                     + "随时可切回仅本地，之后也能再次打开云端共享。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.onSurfaceVariant)
+                HStack(spacing: 10) {
+                    Button("隐私说明") { showConsent = true }
+                        .buttonStyle(FilledButtonStyle())
+                        .disabled(app.active == nil)
+                    Button("重新同步") { resyncCloud() }
+                        .buttonStyle(TonalButtonStyle())
+                        .disabled(app.active == nil || cloudChoice != 1 || cloudBusy)
+                }
+            }
         }
-        if CloudClient.shared.consentDecided(account.uid) { return "仅本地模式" }
-        return "尚未选择共享方式"
     }
 
+    private var cloudPicker: some View {
+        Picker("共享方式", selection: Binding(
+            get: { cloudChoice },
+            set: { value in setCloud(value == 1) }
+        )) {
+            Text("仅本地").tag(0)
+            Text("云端共享").tag(1)
+        }
+        .pickerStyle(.segmented)
+        .disabled(app.active == nil || cloudBusy)
+    }
+
+    private var appVersionText: String {
+        let info = Bundle.main.infoDictionary
+        let name = (info?["CFBundleDisplayName"] as? String) ?? "高达课堂"
+        let short = (info?["CFBundleShortVersionString"] as? String) ?? ""
+        let build = (info?["CFBundleVersion"] as? String) ?? ""
+        return build.isEmpty ? "\(name) \(short)" : "\(name) \(short)（\(build)）"
+    }
+
+    /// 云端共享是否可用（已同意且已拿到云端令牌）。
     private var cloudReady: Bool {
         guard let account = app.active else { return false }
         return CloudClient.shared.consentAgreed(account.uid)
             && CloudClient.shared.registered(account.uid)
     }
 
-    private func agreeCloud() {
-        guard let account = app.active else { return }
-        CloudClient.shared.setConsent(account.uid, agree: true)
-        Task { await app.cloudSyncAll() }
-        alertMessage = "已开启云端共享"
+    /// 从 CloudClient 的本地状态刷新界面上的开关与状态文案。
+    private func refreshCloud() {
+        guard let account = app.active else {
+            cloudChoice = 0
+            cloudStatusText = "未登录"
+            return
+        }
+        let agreed = CloudClient.shared.consentAgreed(account.uid)
+        cloudChoice = agreed ? 1 : 0
+        if agreed {
+            if CloudClient.shared.registered(account.uid) {
+                cloudStatusText = "已共享到云端"
+            } else {
+                let error = CloudClient.shared.syncError(account.uid)
+                cloudStatusText = error.isEmpty ? "已开启，正在同步…" : "同步失败：\(error)"
+            }
+        } else {
+            cloudStatusText = CloudClient.shared.consentDecided(account.uid) ? "仅本地模式" : "尚未选择共享方式"
+        }
     }
 
-    private func declineCloud() {
+    /// 切换共享方式：true = 开启云端共享，false = 切回仅本地（撤回云端共享）。
+    private func setCloud(_ enabled: Bool) {
         guard let account = app.active else { return }
-        CloudClient.shared.setConsent(account.uid, agree: false)
-        alertMessage = "已选择仅本地模式"
-    }
+        let uid = account.uid
 
-    private func revokeCloud() {
-        guard let account = app.active else { return }
+        if enabled {
+            let alreadyReady = CloudClient.shared.consentAgreed(uid) && CloudClient.shared.registered(uid)
+            CloudClient.shared.setConsent(uid, agree: true)
+            cloudChoice = 1
+            if alreadyReady {
+                refreshCloud()
+                alertMessage = "云端共享已开启"
+                return
+            }
+            cloudBusy = true
+            cloudStatusText = "正在同步到云端…"
+            Task {
+                await app.cloudSyncAll()
+                await MainActor.run {
+                    cloudBusy = false
+                    refreshCloud()
+                    if CloudClient.shared.registered(uid) {
+                        alertMessage = "已开启云端共享"
+                    } else {
+                        let error = CloudClient.shared.syncError(uid)
+                        alertMessage = error.isEmpty ? "已开启云端共享，正在等待同步" : "开启失败：\(error)"
+                    }
+                }
+            }
+            return
+        }
+
+        // 切回仅本地：通知服务端删除会话/课堂池/AI 权限，再清掉本机令牌。
+        let wasCloud = CloudClient.shared.consentAgreed(uid) || CloudClient.shared.registered(uid)
+        cloudChoice = 0
+        cloudBusy = true
+        cloudStatusText = "正在撤回云端共享…"
         Task {
-            try? await CloudClient.shared.setAutoAnswer(uid: account.uid, enabled: false)
-            await CloudClient.shared.revokeServer(uid: account.uid)
+            try? await CloudClient.shared.setAutoAnswer(uid: uid, enabled: false)
+            if CloudClient.shared.registered(uid) {
+                await CloudClient.shared.revokeServer(uid: uid)
+            }
             await MainActor.run {
-                CloudClient.shared.revoke(account.uid)
-                UserDefaults.standard.set(false, forKey: "aiAuto:\(account.uid)")
-                aiAuto = false
-                alertMessage = "已撤回云端共享"
+                CloudClient.shared.revoke(uid)
+                UserDefaults.standard.set(false, forKey: "aiAuto:\(uid)")
+                if app.active?.uid == uid { aiAuto = false }
+                cloudBusy = false
+                refreshCloud()
+                alertMessage = wasCloud ? "已撤回云端共享，当前为仅本地模式" : "当前为仅本地模式"
+            }
+        }
+    }
+
+    /// 手动把当前账号重新同步一次到云端（失败时可在状态里看到原因）。
+    private func resyncCloud() {
+        guard let account = app.active else { return }
+        let uid = account.uid
+        cloudBusy = true
+        cloudStatusText = "正在同步到云端…"
+        Task {
+            await app.cloudSyncAll()
+            await MainActor.run {
+                cloudBusy = false
+                refreshCloud()
+                if CloudClient.shared.registered(uid) {
+                    alertMessage = "云端共享已同步"
+                } else {
+                    let error = CloudClient.shared.syncError(uid)
+                    alertMessage = error.isEmpty ? "同步未完成，请稍后再试" : "同步失败：\(error)"
+                }
             }
         }
     }
