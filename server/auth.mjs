@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 
 const USERNAME_RE = /^[A-Za-z0-9_]{4,20}$/;
 const PASSWORD_RE = /^(?=.*[A-Za-z])(?=.*\d)\S{6,20}$/;
@@ -51,15 +51,36 @@ function createContainer(store, saveStore, DATA_DIR, username) {
     dir,
   };
   // 配置了 CLOUD_CONTAINER_IMAGE 且主机有 docker 时，额外拉起真实容器；失败则回退为内置隔离目录。
+  // 注意：docker run 放到后台异步执行，注册请求必须立即返回，否则客户端会超时。
   if (process.env.CLOUD_CONTAINER_IMAGE) {
     try {
-      execFileSync('docker', ['run', '-d', '--name', container.name,
+      const args = ['run', '-d', '--name', container.name,
         '--label', `hyacinthus.account=${username}`,
         '--label', `hyacinthus.container=${id}`,
         '--memory', process.env.CLOUD_CONTAINER_MEMORY || '256m',
         '--network', 'none',
-        container.image, 'sleep', 'infinity'], {timeout: 20000, stdio: 'ignore'});
-      container.engine = 'docker';
+        container.image, 'sleep', 'infinity'];
+      const child = spawn('docker', args, {detached: true, stdio: 'ignore'});
+      child.unref();
+      container.status = 'starting';
+      child.on('error', (e) => {
+        console.error(`[auth] docker 容器启动失败，保持内置容器: ${e.message}`);
+        container.engine = 'builtin';
+        container.status = 'running';
+        saveStore();
+      });
+      child.on('exit', (code) => {
+        if (code === 0) {
+          container.engine = 'docker';
+          container.status = 'running';
+          console.log(`[auth] docker 容器已启动: ${container.name}`);
+        } else {
+          container.engine = 'builtin';
+          container.status = 'running';
+        }
+        try { fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(container, null, 2), {mode: 0o600}); } catch {}
+        saveStore();
+      });
     } catch (e) {
       console.error(`[auth] docker 容器创建失败，回退内置容器: ${e.message}`);
     }
