@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// 账号注册 / 登录（云端账号）。注册成功会在主机云端创建一个独立容器实例保存该账号数据。
-/// 作为首屏门禁（isGate = true）时没有「关闭」按钮，未登录无法进入主界面。
+/// 作为首屏门禁（isGate = true）时没有「关闭」按钮，未登录无法进入主界面，并可就地修改云端服务地址。
 struct AccountAuthView: View {
     enum Mode { case register, login }
     private enum Field { case username, password, confirm }
 
-    /// 作为首屏登录门禁时使用：不显示「关闭」，并在未配置云端地址时就地填写。
+    /// 作为首屏登录门禁时使用：不显示「关闭」，并显示云端服务地址输入框（可改公网/Tailscale 地址）。
     var isGate: Bool = false
     /// 用户完成后回调一句结果文案（成功时带容器号，失败时带原因）。
     var onDone: (String) -> Void
@@ -57,7 +57,7 @@ struct AccountAuthView: View {
                         .foregroundStyle(Color(red: 0.55, green: 0.57, blue: 0.60))
                         .padding(.top, 8)
 
-                    if isGate && !hasCloudBase {
+                    if isGate {
                         cloudBaseConfig
                             .padding(.top, 16)
                     }
@@ -254,14 +254,16 @@ struct AccountAuthView: View {
 
     // MARK: - 子视图
 
-    /// 首屏门禁时的云端服务地址配置（未配置时无法注册/登录）。
+    /// 首屏门禁时的云端服务地址配置：始终可见，可改成手机当前网络能访问的地址。
     private var cloudBaseConfig: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("首次使用请先填写云端服务地址")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color(red: 1.0, green: 0.49, blue: 0.0))
+            Text(hasCloudBase
+                 ? "云端服务地址（当前：\(CloudClient.shared.customBase().isEmpty ? CloudClient.shared.builtinDomain : CloudClient.shared.customBase())；手机不在同一局域网／5G 下请改成可访问的地址）"
+                 : "首次使用请先填写云端服务地址")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(hasCloudBase ? Color(red: 0.40, green: 0.42, blue: 0.46) : Color(red: 1.0, green: 0.49, blue: 0.0))
             HStack(spacing: 8) {
-                TextField("如 http://100.94.80.121:3000", text: $cloudBase)
+                TextField("如 http://192.168.71.62:3000", text: $cloudBase)
                     .font(.system(size: 14))
                     .foregroundStyle(Color(red: 0.07, green: 0.08, blue: 0.09))
                     .textInputAutocapitalization(.never)
@@ -484,6 +486,7 @@ struct LegalTextView: View {
                     Button("完成") { dismiss() }
                 }
             }
+            .background(Color.white)
         }
     }
 }
