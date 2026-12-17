@@ -22,8 +22,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hyacinthus.rainclassroom
         PRODUCT_NAME: Hyacinthus
-        MARKETING_VERSION: "1.2.1"
-        CURRENT_PROJECT_VERSION: "7"
+        MARKETING_VERSION: "1.2.2"
+        CURRENT_PROJECT_VERSION: "8"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
@@ -32,8 +32,8 @@ targets:
       path: Sources/Info.plist
       properties:
         CFBundleDisplayName: 高达课堂
-        CFBundleShortVersionString: "1.2.1"
-        CFBundleVersion: "7"
+        CFBundleShortVersionString: "1.2.2"
+        CFBundleVersion: "8"
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
