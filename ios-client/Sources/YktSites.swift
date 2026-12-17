@@ -27,6 +27,7 @@ struct YktSite: Identifiable, Hashable {
         return all.first { $0.host == normalized } ?? standard
     }
 
+    /// 按完整 base（如 https://www.yuketang.cn）反查节点。
     static func by(base: String) -> YktSite {
         resolve(base)
     }
