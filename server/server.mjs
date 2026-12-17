@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createGateway} from './ai/gateway.mjs';
+import {handleAuth, ensureAuthStore} from './auth.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
@@ -102,6 +103,10 @@ function loadStore() {
       lessonGrants: parsed.lessonGrants || {},
       // 重置冷却要跨重启保留：否则每次部署都会重新开放互踢窗口。
       resetAt: parsed.resetAt || {},
+      // 云端账号、容器实例与登录会话（auth.mjs）
+      accounts: parsed.accounts || {},
+      containers: parsed.containers || {},
+      authSessions: parsed.authSessions || {},
     };
   } catch (e) {
     throw new Error(`读取 ${STORE_PATH} 失败：${e.message}`);
@@ -109,6 +114,7 @@ function loadStore() {
 }
 
 const store = loadStore();
+ensureAuthStore(store);
 
 if (KEY_INFO.created && Object.keys(store.users).length > 0) {
   console.error(`[ykt-fanout] 致命错误：${KEY_PATH} 不存在，但 store.json 里已有 ${Object.keys(store.users).length} 个账号。`);
@@ -779,6 +785,7 @@ function isDynamicQr(value) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   try {
+    if (await handleAuth(req, res, url, {store, saveStore, readJson, json, DATA_DIR})) return;
     if (req.method === 'GET' && url.pathname === '/health') {
       return json(res, 200, {
         ok: true,
