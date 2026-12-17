@@ -9,9 +9,7 @@ struct YktSite: Identifiable, Hashable {
 
     var id: String { host }
     var base: String { "https://\(host)" }
-}
 
-enum YktSites {
     static let standard = YktSite(name: "雨课堂", host: "www.yuketang.cn")
     static let heetang = YktSite(name: "荷塘雨课堂", host: "pro.yuketang.cn")
     static let changjiang = YktSite(name: "长江雨课堂", host: "changjiang.yuketang.cn")
@@ -27,5 +25,9 @@ enum YktSites {
                                .replacingOccurrences(of: "http://", with: "")
                                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         return all.first { $0.host == normalized } ?? standard
+    }
+
+    static func by(base: String) -> YktSite {
+        resolve(base)
     }
 }
