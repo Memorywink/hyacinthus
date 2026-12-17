@@ -1,5 +1,45 @@
 import Foundation
 
+/// 局域网中继服务器设置。
+///
+/// 雨课堂扫码登录的轮询请求会阻塞约 30 秒，移动网络常在十几秒后掐断长连接，
+/// 导致微信端提示“登录失败”。把请求交给局域网内一台常在线的主机转发，
+/// 长连接由主机发起，手机只与内网通信，可避开该问题。
+enum YktRelay {
+    static let hostKey = "relayHost"
+    static let portKey = "relayPort"
+
+    static var host: String {
+        get { UserDefaults.standard.string(forKey: hostKey) ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: hostKey) }
+    }
+
+    static var port: Int {
+        get {
+            let defaults = UserDefaults.standard
+            if let value = defaults.object(forKey: portKey) as? Int { return value }
+            if let text = defaults.string(forKey: portKey), let value = Int(text) { return value }
+            return 8899
+        }
+        set { UserDefaults.standard.set(newValue, forKey: portKey) }
+    }
+
+    static var isEnabled: Bool {
+        !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 中继入口地址；未配置时返回 nil，App 走直连。
+    static var baseURL: URL? {
+        guard isEnabled else { return nil }
+        var components = URLComponents()
+        components.scheme = "http"
+        components.host = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        components.port = port
+        components.path = "/proxy"
+        return components.url
+    }
+}
+
 enum YktError: LocalizedError {
     case message(String)
     case dynamicQr
@@ -57,7 +97,15 @@ final class YktAPI {
         } else {
             base = site
         }
-        var request = URLRequest(url: URL(string: path, relativeTo: base)!)
+        var request: URLRequest
+        let target = URL(string: path, relativeTo: base)!
+        if let relay = YktRelay.baseURL {
+            // 经局域网中继转发：长轮询由稳定网络上的主机发起，手机不再直连雨课堂。
+            request = URLRequest(url: relay)
+            request.setValue(target.absoluteString, forHTTPHeaderField: "X-Target-Url")
+        } else {
+            request = URLRequest(url: target)
+        }
         request.httpMethod = method
         request.httpBody = body
         if let timeout { request.timeoutInterval = timeout }
@@ -91,6 +139,22 @@ final class YktAPI {
         } catch {
             throw YktError.message("网络请求失败：\(error.localizedDescription)")
         }
+    }
+
+    /// 检测局域网中继是否可用，返回可读状态。
+    func probeRelay() async throws -> String {
+        guard let base = YktRelay.baseURL else {
+            throw YktError.message("未填写中继地址")
+        }
+        let health = base.deletingLastPathComponent().appendingPathComponent("health")
+        var request = URLRequest(url: health)
+        request.timeoutInterval = 8
+        let (data, http) = try await session.data(for: request)
+        guard http.statusCode == 200 else {
+            throw YktError.message("中继返回 HTTP \(http.statusCode)")
+        }
+        let text = String(data: data, encoding: .utf8) ?? ""
+        return text.contains("\"ok\"") ? "中继正常（\(text)）" : "中继响应异常：\(text)"
     }
 
     private func dictionary(_ data: Data) throws -> [String: Any] {
@@ -538,17 +602,64 @@ final class YktAPI {
     }
 
     private func cookies(from response: HTTPURLResponse, site siteOverride: String? = nil) -> [HTTPCookie] {
-        var fields: [String: String] = [:]
-        for (key, value) in response.allHeaderFields {
-            fields[String(describing: key)] = String(describing: value)
-        }
-        let base: URL
-        if let value = siteOverride, !value.isEmpty, let parsed = URL(string: value) {
-            base = parsed
+        let host = cookieHost(for: siteOverride)
+        var raw: [String] = []
+        // 中继会把原始 Set-Cookie 列表放在 X-Set-Cookie（JSON 数组）里，避免多个 Cookie 被合并。
+        if let encoded = response.value(forHTTPHeaderField: "X-Set-Cookie"),
+           let data = encoded.data(using: .utf8),
+           let list = try? JSONSerialization.jsonObject(with: data) as? [String] {
+            raw = list
         } else {
-            base = site
+            for (key, value) in response.allHeaderFields
+            where String(describing: key).caseInsensitiveCompare("Set-Cookie") == .orderedSame {
+                raw.append(contentsOf: splitSetCookie(String(describing: value)))
+            }
         }
-        return HTTPCookie.cookies(withResponseHeaderFields: fields, for: base)
+        var result: [HTTPCookie] = []
+        for item in raw {
+            let pair = item.split(separator: ";").first.map(String.init) ?? item
+            guard let equal = pair.firstIndex(of: "=") else { continue }
+            let name = String(pair[pair.startIndex..<equal]).trimmingCharacters(in: .whitespaces)
+            let value = String(pair[pair.index(after: equal)...]).trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { continue }
+            var properties: [HTTPCookiePropertyKey: Any] = [
+                .name: name, .value: value, .path: "/"
+            ]
+            if !host.isEmpty { properties[.domain] = host }
+            if let cookie = HTTPCookie(properties: properties) {
+                result.append(cookie)
+            }
+        }
+        return result
+    }
+
+    /// 会话 Cookie 所属域名（不含协议与路径）。
+    private func cookieHost(for siteOverride: String?) -> String {
+        let raw = (siteOverride?.isEmpty == false ? siteOverride! : site.absoluteString)
+            .replacingOccurrences(of: "https://", with: "")
+            .replacingOccurrences(of: "http://", with: "")
+        return raw.split(separator: "/").first.map(String.init) ?? ""
+    }
+
+    /// 拆开被合并的多个 Set-Cookie（Expires 里的逗号不算分隔符）。
+    private func splitSetCookie(_ raw: String) -> [String] {
+        let skip = ["expires", "path", "domain", "max-age", "samesite", "secure", "httponly", "priority"]
+        var result: [String] = []
+        var current = ""
+        for (index, part) in raw.components(separatedBy: ",").enumerated() {
+            let text = part.trimmingCharacters(in: .whitespaces)
+            let head = text.split(separator: "=").first.map { $0.lowercased() } ?? ""
+            let startsNew = index > 0 && text.contains("=") && !text.contains(";")
+                && !skip.contains(head)
+            if startsNew {
+                result.append(current)
+                current = text
+            } else {
+                current += "," + part
+            }
+        }
+        result.append(current)
+        return result
     }
 
     private func mergeCookies(_ existing: String, _ new: [HTTPCookie]) -> String {

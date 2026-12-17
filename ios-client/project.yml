@@ -46,9 +46,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        NSAllowsArbitraryLoads: true
-        NSLocalNetworkUsageDescription: 用于连接局域网中继服务器，转发雨课堂扫码登录请求
         NSLocationWhenInUseUsageDescription: 用于位置签到
         NSCameraUsageDescription: 用于扫描课堂动态二维码签到
+        NSLocalNetworkUsageDescription: 用于连接局域网中继服务器，转发雨课堂扫码登录请求
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
