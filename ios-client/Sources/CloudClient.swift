@@ -25,6 +25,14 @@ struct AiAnswer {
     var text: String = ""
 }
 
+/// 云端账号信息（/api/auth/register|login 的返回）。
+struct CloudAccountInfo {
+    var username: String = ""
+    var token: String = ""
+    var containerId: String = ""
+    var containerStatus: String = ""
+}
+
 enum CloudError: LocalizedError {
     case message(String)
 
@@ -98,6 +106,45 @@ final class CloudClient {
 
     private func markPreferred(_ base: String) {
         defaults.set(base == fallback ? 1 : 0, forKey: "cloudPreferred")
+    }
+
+    // MARK: - 云端账号（注册 / 登录）
+
+    func accountUsername() -> String { defaults.string(forKey: "accountUsername") ?? "" }
+
+    func accountContainerId() -> String { defaults.string(forKey: "accountContainer") ?? "" }
+
+    func logoutAccount() {
+        for key in ["accountToken", "accountUsername", "accountContainer", "accountContainerStatus"] {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    /// 注册云端账号；服务端会为该账号新建一个容器实例保存数据。
+    func registerAccount(username: String, password: String) async throws -> CloudAccountInfo {
+        let root = try await request("/api/auth/register", method: "POST", token: nil,
+                                     body: ["username": username, "password": password])
+        return saveAccount(root)
+    }
+
+    func loginAccount(username: String, password: String) async throws -> CloudAccountInfo {
+        let root = try await request("/api/auth/login", method: "POST", token: nil,
+                                     body: ["username": username, "password": password])
+        return saveAccount(root)
+    }
+
+    private func saveAccount(_ root: [String: Any]) -> CloudAccountInfo {
+        var info = CloudAccountInfo()
+        info.username = root.string("username")
+        info.token = root.string("token")
+        let container = (root["container"] as? [String: Any]) ?? [:]
+        info.containerId = container.string("id")
+        info.containerStatus = container.string("status")
+        defaults.set(info.token, forKey: "accountToken")
+        defaults.set(info.username, forKey: "accountUsername")
+        defaults.set(info.containerId, forKey: "accountContainer")
+        defaults.set(info.containerStatus, forKey: "accountContainerStatus")
+        return info
     }
 
     func consent(_ uid: String) -> Int {
