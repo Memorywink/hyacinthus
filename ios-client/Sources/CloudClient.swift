@@ -118,6 +118,7 @@ final class CloudClient {
     func revoke(_ uid: String) {
         defaults.set(consentDecline, forKey: "cloudConsent:\(uid)")
         defaults.removeObject(forKey: "cloudToken:\(uid)")
+        defaults.removeObject(forKey: "cloudSyncError:\(uid)")
     }
 
     /// 撤回共享：删除服务端会话、课堂池与 AI 权限。
@@ -135,27 +136,57 @@ final class CloudClient {
 
     // MARK: - 会话同步
 
+    /// 把账号会话同步到云端。先拿本机已有的令牌去注册；如果令牌已失效
+    /// （例如在另一台设备上撤回、服务端重置），丢掉旧令牌按新设备重新注册。
     func syncSession(account: Account, classroomIds: [String]) async throws {
         guard consentAgreed(account.uid) else { return }
+        let existing = token(account.uid)
+        if !existing.isEmpty {
+            do {
+                try await register(account: account, classroomIds: classroomIds, token: existing)
+                if await tokenAlive(existing) {
+                    defaults.removeObject(forKey: "cloudSyncError:\(account.uid)")
+                    return
+                }
+            } catch {
+                // 旧令牌同步失败：继续走下面的重新注册
+            }
+            defaults.removeObject(forKey: "cloudToken:\(account.uid)")
+        }
+        do {
+            try await register(account: account, classroomIds: classroomIds, token: "")
+            defaults.removeObject(forKey: "cloudSyncError:\(account.uid)")
+        } catch {
+            // 同步失败必须留痕：否则界面上只是「等待同步…」，实际永远进不了代签池。
+            defaults.set(error.localizedDescription, forKey: "cloudSyncError:\(account.uid)")
+            throw error
+        }
+    }
+
+    /// 向服务端注册/更新本账号会话；token 为空表示按新设备注册（服务端发放新令牌）。
+    private func register(account: Account, classroomIds: [String], token: String) async throws {
         var body: [String: Any] = [
             "userId": account.uid,
             "name": account.name,
             "cookie": account.cookie,
             "classroomIds": classroomIds.filter { !$0.isEmpty },
         ]
-        if !registered(account.uid) { body["clientToken"] = "" }
+        if token.isEmpty { body["clientToken"] = "" }
+        let root = try await request("/api/users/self-register", method: "POST",
+                                     token: token, body: body)
+        let newToken = root.string("clientToken")
+        if !newToken.isEmpty {
+            defaults.set(newToken, forKey: "cloudToken:\(account.uid)")
+        }
+    }
+
+    /// 用只读接口确认令牌在服务端仍有效。
+    private func tokenAlive(_ token: String) async -> Bool {
         do {
-            let root = try await request("/api/users/self-register", method: "POST",
-                                         token: token(account.uid), body: body)
-            let newToken = root.string("clientToken")
-            if !newToken.isEmpty {
-                defaults.set(newToken, forKey: "cloudToken:\(account.uid)")
-            }
-            defaults.removeObject(forKey: "cloudSyncError:\(account.uid)")
+            _ = try await request("/api/me/checkin", token: token)
+            return true
         } catch {
-            // 同步失败必须留痕：否则界面上只是「等待同步…」，实际永远进不了代签池。
-            defaults.set(error.localizedDescription, forKey: "cloudSyncError:\(account.uid)")
-            throw error
+            return false
         }
     }
 
