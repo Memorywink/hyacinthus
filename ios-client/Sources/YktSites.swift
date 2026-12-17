@@ -9,7 +9,10 @@ struct YktSite: Identifiable, Hashable {
 
     var id: String { host }
     var base: String { "https://\(host)" }
+}
 
+/// 服务节点列表与解析。
+enum YktSites {
     static let standard = YktSite(name: "雨课堂", host: "www.yuketang.cn")
     static let heetang = YktSite(name: "荷塘雨课堂", host: "pro.yuketang.cn")
     static let changjiang = YktSite(name: "长江雨课堂", host: "changjiang.yuketang.cn")

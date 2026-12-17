@@ -105,32 +105,40 @@ struct LoginView: View {
                 .foregroundStyle(Theme.onSurfaceVariant)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 2) {
-                ForEach(YktSites.all) { item in
-                    Button {
-                        guard site.id != item.id else { return }
-                        site = item
-                        preferredSiteHost = item.host
-                        load()
-                    } label: {
-                        Text(item.name)
-                            .font(.system(size: 12, weight: site.id == item.id ? .semibold : .regular))
-                            .foregroundStyle(site.id == item.id ? Theme.onSurface : Theme.onSurfaceVariant)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                            .padding(.vertical, 8)
-                            .frame(maxWidth: .infinity)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(site.id == item.id ? Theme.surface : Color.clear)
-                            )
-                    }
-                    .buttonStyle(.plain)
+                ForEach(YktSites.all, id: \.host) { item in
+                    siteButton(item)
                 }
             }
             .padding(3)
             .background(Color(uiColor: .secondarySystemFill))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
+    }
+
+    private func siteButton(_ item: YktSite) -> some View {
+        let selected: Bool = site.id == item.id
+        let textColor: Color = selected ? Theme.onSurface : Theme.onSurfaceVariant
+        let backColor: Color = selected ? Theme.surface : Color.clear
+        return Button {
+            select(item)
+        } label: {
+            Text(item.name)
+                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .foregroundStyle(textColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(backColor))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func select(_ item: YktSite) {
+        guard site.id != item.id else { return }
+        site = item
+        preferredSiteHost = item.host
+        load()
     }
 
     // MARK: - 中继设置
