@@ -51,6 +51,10 @@ enum CloudError: LocalizedError {
 final class CloudClient {
     static let shared = CloudClient()
 
+    /// 内置默认云端地址（主机 192.168.71.62）：主端口 3000，连不上自动回退 8788。
+    static let defaultBase = "http://192.168.71.62:3000"
+    static let defaultFallback = "http://192.168.71.62:8788"
+
     private let defaults = UserDefaults.standard
     private let session: URLSession
     private let domain: String
@@ -60,8 +64,7 @@ final class CloudClient {
     private let consentDecline = 2
 
     private init() {
-        // 云端地址不写死在源码里：由构建时打入的 CloudConfig.plist 注入（不入库），
-        // 缺失时只保留设置里手动填写的地址或纯本地功能。
+        // 云端地址优先用构建时注入的 CloudConfig.plist；没有注入时用内置默认 192.168.71.62。
         var builtinDomain = ""
         var builtinFallback = ""
         if let url = Bundle.main.url(forResource: "CloudConfig", withExtension: "plist"),
@@ -71,8 +74,8 @@ final class CloudClient {
             builtinDomain = root["domain"] ?? ""
             builtinFallback = root["fallback"] ?? ""
         }
-        domain = builtinDomain
-        fallback = builtinFallback
+        domain = builtinDomain.isEmpty ? Self.defaultBase : builtinDomain
+        fallback = builtinFallback.isEmpty ? Self.defaultFallback : builtinFallback
 
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 20
@@ -96,7 +99,14 @@ final class CloudClient {
     }
 
     func customBase() -> String {
-        Self.normalizeBase(defaults.string(forKey: "cloudBase") ?? "")
+        let saved = Self.normalizeBase(defaults.string(forKey: "cloudBase") ?? "")
+        // 旧版本手填的公网/Tailscale 地址（100.94.80.121:3000）自动迁移到新的默认主机地址。
+        if saved.contains("100.94.80.121") {
+            defaults.set("", forKey: "cloudBase")
+            defaults.removeObject(forKey: "cloudPreferred")
+            return ""
+        }
+        return saved
     }
 
     /// 构建时注入的云端地址（CloudConfig.plist），用于在设置页预填提示。
