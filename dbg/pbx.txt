@@ -1,0 +1,4 @@
+29:		CD672F23051660D22F5345B4 /* YktSites.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD6FA374422B3E206E1499DC /* YktSites.swift */; };
+56:		BD6FA374422B3E206E1499DC /* YktSites.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YktSites.swift; sourceTree = "<group>"; };
+97:				BD6FA374422B3E206E1499DC /* YktSites.swift */,
+201:				CD672F23051660D22F5345B4 /* YktSites.swift in Sources */,

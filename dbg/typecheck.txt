@@ -1,0 +1,40 @@
+ios-client/Sources/LoginView.swift:8:70: error: cannot find 'YktSites' in scope
+  6 | 
+  7 |     @Environment(\.dismiss) private var dismiss
+  8 |     @AppStorage("preferredSiteHost") private var preferredSiteHost = YktSites.standard.host
+    |                                                                      `- error: cannot find 'YktSites' in scope
+  9 |     @State private var site: YktSite = YktSites.standard
+ 10 |     @State private var qr: QrInfo?
+
+ios-client/Sources/LoginView.swift:9:40: error: cannot find 'YktSites' in scope
+  7 |     @Environment(\.dismiss) private var dismiss
+  8 |     @AppStorage("preferredSiteHost") private var preferredSiteHost = YktSites.standard.host
+  9 |     @State private var site: YktSite = YktSites.standard
+    |                                        `- error: cannot find 'YktSites' in scope
+ 10 |     @State private var qr: QrInfo?
+ 11 |     @State private var image: UIImage?
+
+ios-client/Sources/LoginView.swift:87:33: error: cannot find 'YktSites' in scope
+ 85 |             }
+ 86 |             .onAppear {
+ 87 |                 let preferred = YktSites.resolve(preferredSiteHost)
+    |                                 `- error: cannot find 'YktSites' in scope
+ 88 |                 if preferred.host != site.host { site = preferred }
+ 89 |                 load()
+
+ios-client/Sources/LoginView.swift:108:25: error: cannot find 'YktSites' in scope
+106 |                 .frame(maxWidth: .infinity, alignment: .leading)
+107 |             HStack(spacing: 2) {
+108 |                 ForEach(YktSites.all) { item in
+    |                         `- error: cannot find 'YktSites' in scope
+109 |                     Button {
+110 |                         guard site.id != item.id else { return }
+
+ios-client/Sources/LoginView.swift:102:9: error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+100 | 
+101 |     private var sitePicker: some View {
+102 |         VStack(alignment: .leading, spacing: 6) {
+    |         `- error: the compiler is unable to type-check this expression in reasonable time; try breaking up the expression into distinct sub-expressions
+103 |             Text("服务节点")
+104 |                 .font(.system(size: 12))
+rc=1
