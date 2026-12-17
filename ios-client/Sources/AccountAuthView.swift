@@ -1,10 +1,13 @@
 import SwiftUI
 
 /// 账号注册 / 登录（云端账号）。注册成功会在主机云端创建一个独立容器实例保存该账号数据。
+/// 作为首屏门禁（isGate = true）时没有「关闭」按钮，未登录无法进入主界面。
 struct AccountAuthView: View {
     enum Mode { case register, login }
     private enum Field { case username, password, confirm }
 
+    /// 作为首屏登录门禁时使用：不显示「关闭」，并在未配置云端地址时就地填写。
+    var isGate: Bool = false
     /// 用户完成后回调一句结果文案（成功时带容器号，失败时带原因）。
     var onDone: (String) -> Void
 
@@ -25,6 +28,8 @@ struct AccountAuthView: View {
     @State private var busy = false
     @State private var showAgreement = false
     @State private var showPrivacy = false
+    @State private var cloudBase = ""
+    @State private var hasCloudBase = CloudClient.shared.configured
 
     @FocusState private var focus: Field?
 
@@ -51,6 +56,11 @@ struct AccountAuthView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Color(red: 0.55, green: 0.57, blue: 0.60))
                         .padding(.top, 8)
+
+                    if isGate && !hasCloudBase {
+                        cloudBaseConfig
+                            .padding(.top, 16)
+                    }
 
                     // 账号
                     VStack(alignment: .leading, spacing: 6) {
@@ -223,9 +233,15 @@ struct AccountAuthView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Button("关闭") { dismiss() }
-                        .foregroundStyle(Color(red: 0.40, green: 0.42, blue: 0.46))
+                    if !isGate {
+                        Button("关闭") { dismiss() }
+                            .foregroundStyle(Color(red: 0.40, green: 0.42, blue: 0.46))
+                    }
                 }
+            }
+            .onAppear {
+                cloudBase = CloudClient.shared.customBase()
+                hasCloudBase = CloudClient.shared.configured
             }
             .sheet(isPresented: $showAgreement) {
                 LegalTextView(title: "用户协议", bodyText: Self.userAgreementText)
@@ -237,6 +253,39 @@ struct AccountAuthView: View {
     }
 
     // MARK: - 子视图
+
+    /// 首屏门禁时的云端服务地址配置（未配置时无法注册/登录）。
+    private var cloudBaseConfig: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("首次使用请先填写云端服务地址")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Color(red: 1.0, green: 0.49, blue: 0.0))
+            HStack(spacing: 8) {
+                TextField("如 http://100.94.80.121:3000", text: $cloudBase)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color(red: 0.07, green: 0.08, blue: 0.09))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(fieldFill))
+                Button("保存地址") {
+                    CloudClient.shared.setCustomBase(cloudBase)
+                    cloudBase = CloudClient.shared.customBase()
+                    hasCloudBase = CloudClient.shared.configured
+                    if !hasCloudBase { submitError = "地址为空，无法注册或登录" }
+                    else { submitError = "" }
+                }
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .background(RoundedRectangle(cornerRadius: 12).fill(brand))
+                .buttonStyle(.plain)
+            }
+        }
+    }
 
     private var agreementRow: some View {
         HStack(alignment: .center, spacing: 6) {
@@ -353,6 +402,10 @@ struct AccountAuthView: View {
         let okConfirm = mode == .register ? validateConfirm() : true
         guard okUser, okPwd, okConfirm else { return }
 
+        if !CloudClient.shared.configured {
+            submitError = "未配置云端服务地址：请先填写上方「云端服务地址」并保存"
+            return
+        }
         let name = username.trimmingCharacters(in: .whitespaces)
         let currentMode = mode
         busy = true
@@ -371,7 +424,7 @@ struct AccountAuthView: View {
                         ? "注册成功，已创建云端容器 \(info.containerId)"
                         : "登录成功：\(info.username)"
                     onDone(msg)
-                    dismiss()
+                    if !isGate { dismiss() }
                 }
             } catch {
                 await MainActor.run {
