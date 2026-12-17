@@ -123,13 +123,13 @@ final class CloudClient {
     /// 注册云端账号；服务端会为该账号新建一个容器实例保存数据。
     func registerAccount(username: String, password: String) async throws -> CloudAccountInfo {
         let root = try await request("/api/auth/register", method: "POST", token: nil,
-                                     body: ["username": username, "password": password])
+                                     body: ["username": username, "password": password], timeout: 60)
         return saveAccount(root)
     }
 
     func loginAccount(username: String, password: String) async throws -> CloudAccountInfo {
         let root = try await request("/api/auth/login", method: "POST", token: nil,
-                                     body: ["username": username, "password": password])
+                                     body: ["username": username, "password": password], timeout: 60)
         return saveAccount(root)
     }
 
@@ -317,6 +317,23 @@ final class CloudClient {
 
     // MARK: - 网络
 
+    /// 把系统网络错误翻译成用户能看懂的提示（不再直接显示 The request timed out.）。
+    private static func describeNetworkError(_ error: Error) -> String {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .timedOut:
+                return "请求超时：云端服务器无响应。请确认服务端已更新并重启、手机能访问该地址，然后重试"
+            case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+                return "无法连接云端服务：请检查「云端服务地址」是否填写正确、服务是否已启动"
+            case .notConnectedToInternet, .networkConnectionLost:
+                return "网络不可用或连接中断，请检查网络后重试"
+            default:
+                break
+            }
+        }
+        return error.localizedDescription
+    }
+
     private func request(_ path: String, method: String = "GET", token: String? = nil,
                          body: [String: Any]? = nil, timeout: TimeInterval = 20) async throws
         -> [String: Any] {
@@ -354,7 +371,7 @@ final class CloudClient {
             } catch let error as CloudError {
                 throw error
             } catch {
-                lastError = error
+                lastError = CloudError.message(Self.describeNetworkError(error))
             }
         }
         throw lastError ?? CloudError.message("网络不可用")
