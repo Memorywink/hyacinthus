@@ -54,6 +54,8 @@ final class CloudClient {
     /// 内置默认云端地址（主机 192.168.71.62）：主端口 3000，连不上自动回退 8788。
     static let defaultBase = "http://192.168.71.62:3000"
     static let defaultFallback = "http://192.168.71.62:8788"
+    /// 兜底云端地址：主地址全部连不上时尝试 172.16.0.108。
+    static let backupBases = ["http://172.16.0.108:3000", "http://172.16.0.108:8788"]
 
     private let defaults = UserDefaults.standard
     private let session: URLSession
@@ -125,7 +127,12 @@ final class CloudClient {
         if !custom.isEmpty { return [custom] }
         let preferred = defaults.integer(forKey: "cloudPreferred")
         let ordered = preferred == 1 ? [fallback, domain] : [domain, fallback]
-        return ordered.filter { !$0.isEmpty }.map { Self.normalizeBase($0) }
+        // 兜底地址 172.16.0.108 始终排在最后，只有主地址都连不上时才会用到。
+        let withBackup = ordered + Self.backupBases
+        var seen = Set<String>()
+        return withBackup.filter { !$0.isEmpty }
+            .map { Self.normalizeBase($0) }
+            .filter { seen.insert($0).inserted }
     }
 
     private func markPreferred(_ base: String) {
