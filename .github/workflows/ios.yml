@@ -1,23 +1,49 @@
-name: build-ipa
+name: Build Hyacinthus IPA (iOS 16.5+)
+
+# 在 GitHub Actions 的 macOS 云主机上跑 Xcode：编译 → 打包 → 产出 ipa，无需本地 Mac。
+# - push 到 main / 手动 Run workflow：构建并更新 build-latest Release
+# - 如果配置了 Apple 签名凭据（secrets），走签名导出；否则产出未签名 ipa（TrollStore / 自签工具可用）
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main]
     paths:
       - 'ios-client/**'
       - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hyacinthus-ios-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    # Intel runner 池比 macos-15 (arm64) 排队短，避免 runner 分配超时
+    name: Xcode build & package IPA
+    # Intel runner 池排队通常比 macos-15 (arm64) 短
     runs-on: macos-15-intel
     timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: ios-client
+    env:
+      SCHEME: Hyacinthus
+      APP_NAME: Hyacinthus
+      BUILD_DIR: ios-client/build
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_CERT_P12_BASE64: ${{ secrets.APPLE_CERT_P12_BASE64 }}
+      APPLE_CERT_P12_PASSWORD: ${{ secrets.APPLE_CERT_P12_PASSWORD }}
+      APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+      APPLE_PROVISIONING_PROFILE_SPECIFIER: ${{ secrets.APPLE_PROVISIONING_PROFILE_SPECIFIER }}
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos || true
+          sw_vers
 
       - name: Install XcodeGen
         # Intel runner 上 Homebrew 已停止提供 bottle，直接下载官方预编译二进制
@@ -29,34 +55,202 @@ jobs:
           sudo install -m 755 "$BIN" /usr/local/bin/xcodegen
           xcodegen --version
 
-      - name: Generate project
-        run: xcodegen generate
+      - name: Generate Xcode project
+        working-directory: ios-client
+        run: xcodegen generate && ls -la
 
-      - name: Build unsigned app
+      - name: Resolve build mode
+        id: params
         run: |
+          if [ -n "$APPLE_TEAM_ID" ] && [ -n "$APPLE_CERT_P12_BASE64" ] && [ -n "$APPLE_PROVISIONING_PROFILE_BASE64" ]; then
+            echo "mode=signed" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=unsigned" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ============================ 未签名 IPA ============================
+      - name: Build (unsigned)
+        if: steps.params.outputs.mode == 'unsigned'
+        working-directory: ios-client
+        run: |
+          set -euo pipefail
+          mkdir -p build
           xcodebuild \
             -project Hyacinthus.xcodeproj \
-            -scheme Hyacinthus \
-            -sdk iphoneos \
+            -scheme "$SCHEME" \
             -configuration Release \
-            -derivedDataPath build \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/dd \
+            clean build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build > xcodebuild.log 2>&1 || true
-          echo "::group::xcodebuild 输出（最后 80 行）"
-          tail -80 xcodebuild.log
-          echo "::endgroup::"
-          grep -E "error:|fatal error|BUILD FAILED" xcodebuild.log | head -25 | while IFS= read -r line; do echo "::error::${line}"; done
-          grep -q "BUILD SUCCEEDED" xcodebuild.log
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            ONLY_ACTIVE_ARCH=NO 2>&1 | tee build/xcodebuild.log
 
-      - name: Package IPA
+          APP="build/dd/Build/Products/Release-iphoneos/$SCHEME.app"
+          test -d "$APP"
+          echo "--- Info.plist ---"
+          plutil -p "$APP/Info.plist" | grep -E 'CFBundleDisplayName|CFBundleIdentifier|MinimumOSVersion|CFBundleShortVersionString|CFBundleVersion' || true
+          lipo -info "$APP/$SCHEME" || true
+
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          (cd build/ipa && zip -qry "../Hyacinthus-unsigned.ipa" Payload)
+          ls -lh build/Hyacinthus-unsigned.ipa
+
+      # ============================ 已签名 IPA ============================
+      - name: Import signing certificate & provisioning profile
+        if: steps.params.outputs.mode == 'signed'
         run: |
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/Hyacinthus.app Payload/
-          zip -qr Hyacinthus-unsigned.ipa Payload
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
+          python3 -c "import base64,sys; sys.stdout.buffer.write(base64.b64decode(sys.argv[1]))" "$APPLE_CERT_P12_BASE64" > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERT_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychain -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          python3 -c "import base64,sys; sys.stdout.buffer.write(base64.b64decode(sys.argv[1]))" "$APPLE_PROVISIONING_PROFILE_BASE64" > "$RUNNER_TEMP/profile.mobileprovision"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp "$RUNNER_TEMP/profile.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$APPLE_PROVISIONING_PROFILE_SPECIFIER.mobileprovision"
+          security find-identity -v -p codesigning "$KEYCHAIN"
 
-      - uses: actions/upload-artifact@v4
+      - name: Archive (signed)
+        if: steps.params.outputs.mode == 'signed'
+        working-directory: ios-client
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild \
+            -project Hyacinthus.xcodeproj \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Hyacinthus.xcarchive \
+            clean archive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$APPLE_PROVISIONING_PROFILE_SPECIFIER" 2>&1 | tee build/xcodebuild.log
+
+      - name: Export signed IPA
+        if: steps.params.outputs.mode == 'signed'
+        working-directory: ios-client
+        run: |
+          set -euo pipefail
+          cat > build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>ad-hoc</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict><key>com.hyacinthus.rainclassroom</key><string>${APPLE_PROVISIONING_PROFILE_SPECIFIER}</string></dict>
+            <key>stripSwiftSymbols</key><true/>
+            <key>compileBitcode</key><false/>
+            <key>destination</key><string>export</string>
+          </dict>
+          </plist>
+          PLIST
+          rm -rf build/export
+          xcodebuild -exportArchive \
+            -archivePath build/Hyacinthus.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist \
+            -exportPath build/export
+          IPA="$(find build/export -maxdepth 1 -name '*.ipa' | head -1)"
+          test -n "$IPA"
+          cp "$IPA" build/Hyacinthus-signed.ipa
+          ls -lh build/Hyacinthus-signed.ipa
+
+      - name: Verify IPA
+        run: |
+          set -euo pipefail
+          ls -lh ios-client/build/*.ipa
+          IPA="$(ls ios-client/build/*.ipa | head -1)"
+          unzip -l "$IPA" | head -20
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: Hyacinthus-unsigned
-          path: ios-client/Hyacinthus-unsigned.ipa
+          name: Hyacinthus-${{ steps.params.outputs.mode }}-ipa
+          path: ios-client/build/*.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Summary
+        run: |
+          {
+            echo "## 风信子 iOS 构建结果"
+            echo ""
+            echo "| 项目 | 内容 |"
+            echo "| --- | --- |"
+            echo "| 构建模式 | ${{ steps.params.outputs.mode }} |"
+            echo "| 部署目标 | iOS 16.5+ |"
+            echo "| 触发 | ${{ github.event_name }} @ ${{ github.sha }} |"
+            echo "| 产物 | \`$(basename "$IPA")\` |"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish rolling release (build-latest)
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-latest
+          name: 风信子 Hyacinthus iOS 最新构建
+          body: |
+            由 GitHub Actions 的 macOS 云主机（Xcode）自动编译打包。
+
+            - 最低系统：iOS 16.5（arm64 真机）
+            - 内置局域网中继（雨课堂扫码轮询由黑豹 X2 代发）、4 个服务节点切换、Cookie 登录
+            - 未签名 ipa：TrollStore 直接安装，或用 Sideloadly / AltStore / 爱思助手 以自己 Apple ID 自签
+          files: ios-client/build/*.ipa
+          overwrite_files: true
+
+      - name: Report status to ci-status branch
+        if: always()
+        env:
+          MODE: ${{ steps.params.outputs.mode }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set -u
+          mkdir -p ci-status
+          python3 - <<'PY'
+          import json, os, glob, datetime
+          data = {
+              "run_id": os.environ.get("GITHUB_RUN_ID"),
+              "run_number": os.environ.get("GITHUB_RUN_NUMBER"),
+              "job_status": os.environ.get("JOB_STATUS"),
+              "mode": os.environ.get("MODE"),
+              "sha": os.environ.get("GITHUB_SHA"),
+              "event": os.environ.get("GITHUB_EVENT_NAME"),
+              "finished_at": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+          }
+          ipas = glob.glob("ios-client/build/*.ipa")
+          if ipas:
+              p = ipas[0]
+              data["ipa"] = os.path.basename(p)
+              data["ipa_bytes"] = os.path.getsize(p)
+          log = "ios-client/build/xcodebuild.log"
+          if os.path.exists(log):
+              lines = open(log, errors="replace").read().splitlines()
+              data["log_tail"] = lines[-60:]
+          json.dump(data, open("ci-status/last-run.json", "w"), ensure_ascii=False, indent=2)
+          print(json.dumps(data, ensure_ascii=False, indent=2))
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B ci-status
+          git add -f ci-status/last-run.json
+          git commit -m "ci: run ${GITHUB_RUN_NUMBER} status=${JOB_STATUS}" || true
+          git push -f origin ci-status
