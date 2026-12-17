@@ -75,6 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build
+          set +e
           xcodebuild \
             -project Hyacinthus.xcodeproj \
             -scheme "$SCHEME" \
@@ -90,6 +91,9 @@ jobs:
             DEVELOPMENT_TEAM="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
             ONLY_ACTIVE_ARCH=NO 2>&1 | tee build/xcodebuild.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$RC" -ne 0 ]; then echo "xcodebuild exit $RC"; exit "$RC"; fi
 
           APP="build/dd/Build/Products/Release-iphoneos/$SCHEME.app"
           test -d "$APP"
@@ -244,7 +248,11 @@ jobs:
           log = "ios-client/build/xcodebuild.log"
           if os.path.exists(log):
               lines = open(log, errors="replace").read().splitlines()
-              data["log_tail"] = lines[-60:]
+              data["log_tail"] = lines[-40:]
+              errs = [l for l in lines if "error:" in l]
+              data["errors"] = errs[:40]
+              if not errs:
+                  data["errors"] = [l for l in lines if "warning: " in l][:10]
           json.dump(data, open("ci-status/last-run.json", "w"), ensure_ascii=False, indent=2)
           print(json.dumps(data, ensure_ascii=False, indent=2))
           PY
