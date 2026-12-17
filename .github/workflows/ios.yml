@@ -253,6 +253,13 @@ jobs:
               data["errors"] = errs[:40]
               if not errs:
                   data["errors"] = [l for l in lines if "warning: " in l][:10]
+          pbx = "ios-client/Hyacinthus.xcodeproj/project.pbxproj"
+          if os.path.exists(pbx):
+              import re
+              txt = open(pbx, errors="replace").read()
+              data["pbx_sources"] = sorted(set(re.findall(r'([A-Za-z0-9_]+\.swift)', txt)))
+          if os.path.isdir("ios-client/Sources"):
+              data["src_files"] = sorted(os.listdir("ios-client/Sources"))
           json.dump(data, open("ci-status/last-run.json", "w"), ensure_ascii=False, indent=2)
           print(json.dumps(data, ensure_ascii=False, indent=2))
           PY
