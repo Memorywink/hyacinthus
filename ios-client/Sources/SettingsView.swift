@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var cloudStatusText = "未登录"
     @State private var cloudBusy = false
     @State private var cloudBaseInput = ""
+    @State private var showAuth = false
+    @State private var accountAuthText = ""
     /// 下次扫码登录使用的服务节点，与登录页共享同一选择。
     @AppStorage("preferredSiteHost") private var preferredSiteHost = YktSites.standard.host
 
@@ -41,6 +43,18 @@ struct SettingsView: View {
                                     .buttonStyle(TonalButtonStyle())
                             }
                             .padding(.top, 4)
+                            Divider()
+                            Text(accountAuthText)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.onSurfaceVariant)
+                            HStack(spacing: 10) {
+                                Button("注册 / 登录账号") { showAuth = true }
+                                    .buttonStyle(TonalButtonStyle())
+                                if !CloudClient.shared.accountUsername().isEmpty {
+                                    Button("退出云端账号") { logoutCloudAccount() }
+                                        .buttonStyle(TonalButtonStyle())
+                                }
+                            }
                         }
                     }
 
@@ -144,6 +158,11 @@ struct SettingsView: View {
                 AccountSwitchSheet()
                     .environmentObject(app)
             }
+            .sheet(isPresented: $showAuth) {
+                AccountAuthView { message in
+                    alertMessage = message
+                }
+            }
             .alert("提示", isPresented: Binding(
                 get: { alertMessage != nil },
                 set: { if !$0 { alertMessage = nil } }
@@ -167,6 +186,7 @@ struct SettingsView: View {
             .onAppear {
                 refreshAi()
                 refreshCloud()
+                refreshAccountAuth()
                 cloudBaseInput = CloudClient.shared.customBase()
             }
             .onChange(of: app.activeUID) { _ in
@@ -370,13 +390,29 @@ struct SettingsView: View {
         }
     }
 
+    private func refreshAccountAuth() {
+        let name = CloudClient.shared.accountUsername()
+        if name.isEmpty {
+            accountAuthText = "尚未登录云端账号（用于注册/登录并在主机云端创建专属容器）"
+        } else {
+            let cid = CloudClient.shared.accountContainerId()
+            accountAuthText = "云端账号：\(name)" + (cid.isEmpty ? "" : " · 容器 \(cid)")
+        }
+    }
+
+    private func logoutCloudAccount() {
+        CloudClient.shared.logoutAccount()
+        refreshAccountAuth()
+        alertMessage = "已退出云端账号（云端容器数据保留）"
+    }
+
     private var cloudBaseHint: String {
         let custom = CloudClient.shared.customBase()
         if !custom.isEmpty { return "当前云端服务地址：\(custom)" }
         if !CloudClient.shared.builtinDomain.isEmpty {
             return "使用内置云端服务：\(CloudClient.shared.builtinDomain)"
         }
-        return "未配置云端服务地址：请在下方填写自建服务地址（如 http://100.94.80.121:3000 或 https://你的域名）后点「保存地址」"
+        return "未配置云端服务地址：请在下方填写自建服务地址（如 http://服务器IP:端口 或 https://你的域名）后点「保存地址」"
     }
 
     private func saveCloudBase() {
